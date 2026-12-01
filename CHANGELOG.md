@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.27.0] - 2026-12-01
+
+### Features
+- Fly the ship along routes and jump blind on new stars' fuel
+
+### Refactoring
+- Keep the export and the carry over a canon within clippy's length
+
 ## [0.26.0] - 2026-11-26
 
 ### Features
