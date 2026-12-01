@@ -9,6 +9,7 @@ import { panelVariants, SectionLabel } from '@/components/ui/panel'
 import { Spinner } from '@/components/ui/spinner'
 import { useLanguage } from '@/lib/language'
 import { fetchHeard, type Heard } from '@/scrobbling'
+import { affords, routeTo, standsAt, type Route, type Ship } from '@/ship'
 import type { Side } from './Compare'
 import type { Echo, Fog } from './fog'
 import type { Dossier } from './location'
@@ -48,6 +49,14 @@ interface Props {
   listener: boolean
   /** This person's fog, in the mode that has one. */
   fog: Fog | null
+  /** This person's ship, once their expedition has begun. */
+  ship: Ship | null
+  /** What the ship's last flight came to, said on the card of the star it came out at. */
+  shipNote: string | null
+  /** Hops the ship along a route to this star. */
+  onFly: (route: Route) => void
+  /** A flight is on its way, so no other can be asked for. */
+  flying: boolean
   /**
    * Whether the card is the content of a sheet rather than a panel of its
    * own: on a narrow screen the sheet is the surface, and a panel inside it
@@ -69,7 +78,7 @@ interface Props {
  * of three million have no encyclopaedia article and no influence links, so an
  * empty section is the normal case, not a failure to render.
  */
-export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, pinned, onPin, onCompare, onListen, onFollow, onRadio, onDossier, sounding, listener, fog, sheet = false }: Props) {
+export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, pinned, onPin, onCompare, onListen, onFollow, onRadio, onDossier, sounding, listener, fog, ship, shipNote, onFly, flying, sheet = false }: Props) {
   const { t } = useTranslation()
   const { resolved } = useLanguage()
   const [artist, setArtist] = useState<Artist | null>(null)
@@ -133,6 +142,7 @@ export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, p
 
           {listener && <HeardLine artistId={artist.id} />}
           {fog && <FogLine fog={fog} artistId={artist.id} />}
+          {fog && ship && <ShipLine ship={ship} note={shipNote} artistId={artist.id} flying={flying} onFly={onFly} />}
 
           {/* The two instruments that act on this star and another: walking
               to it as part of a route, and holding it up against a second. */}
@@ -280,6 +290,50 @@ function FogLine({ fog, artistId }: { fog: Fog; artistId: number }) {
       {reflecting !== undefined && <span className="block">{t('fog.echoOf', { name: reflecting })}</span>}
       {t('fog.unheard')}
     </p>
+  )
+}
+
+/**
+ * Where this star stands to the ship: the star it is at, one of its routes --
+ * with the way to fly there -- or neither, and then nothing is said.
+ */
+function ShipLine({
+  ship,
+  note,
+  artistId,
+  flying,
+  onFly,
+}: {
+  ship: Ship
+  note: string | null
+  artistId: number
+  flying: boolean
+  onFly: (route: Route) => void
+}) {
+  const { t } = useTranslation()
+  if (standsAt(ship, artistId)) {
+    return (
+      <p className="m-0 text-xs text-[#99f0d6]">
+        {t('ship.here')}
+        {note && <span className="block text-2xs text-dim">{note}</span>}
+      </p>
+    )
+  }
+  const route = routeTo(ship, artistId)
+  if (!route) return null
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={flying || !affords(ship, 'hop')}
+        disabledReason={flying ? t('ship.flying') : t('ship.short')}
+        onClick={() => onFly(route)}
+      >
+        {t('ship.flyHere', { cost: ship.costs.hop })}
+      </Button>
+      <span className="text-2xs text-dim">{t('ship.routeHint')}</span>
+    </div>
   )
 }
 

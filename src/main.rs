@@ -13,6 +13,7 @@ mod letter;
 mod mail;
 mod markup;
 mod scrobbling;
+mod ship;
 mod slice;
 mod spectrum;
 

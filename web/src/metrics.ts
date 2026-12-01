@@ -38,6 +38,8 @@ export type Mechanic =
   | 'star_opened'
   | 'expedition_begun'
   | 'contract_done'
+  | 'ship_flown'
+  | 'blind_jumped'
 
 /**
  * Counts one use.

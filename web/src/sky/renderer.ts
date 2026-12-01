@@ -244,11 +244,14 @@ in vec2 a_point;
 uniform vec2 u_camera;
 uniform float u_scale;
 uniform vec2 u_viewport;
+// The ring's size in pixels: a gathering's, or the smaller one that marks
+// where each of the ship's routes leads.
+uniform float u_size;
 
 void main() {
   vec2 screen = (a_point - u_camera) * u_scale;
   gl_Position = vec4(screen / (u_viewport * 0.5), 0.0, 1.0);
-  gl_PointSize = 13.0;
+  gl_PointSize = u_size;
 }`
 
 const GATHER_FRAGMENT = `#version 300 es
@@ -315,6 +318,101 @@ void main() {
 
 /** An echo's grey: the fog's, a little brighter, because it is there to be noticed. */
 const ECHO_COLOUR: [number, number, number] = [0.68, 0.74, 0.86]
+
+/**
+ * The ship's routes: a line from where it stands to each star it can hop to.
+ *
+ * Strong at the ship and faint where the route arrives, so a fan of them reads
+ * as ways out of one place rather than a web between equals. `a_along` runs
+ * from 0 at the ship to 1 at the star.
+ */
+const HYPER_VERTEX = `#version 300 es
+precision highp float;
+
+in vec2 a_point;
+in float a_along;
+uniform vec2 u_camera;
+uniform float u_scale;
+uniform vec2 u_viewport;
+out float v_along;
+
+void main() {
+  vec2 screen = (a_point - u_camera) * u_scale;
+  gl_Position = vec4(screen / (u_viewport * 0.5), 0.0, 1.0);
+  v_along = a_along;
+}`
+
+const HYPER_FRAGMENT = `#version 300 es
+precision highp float;
+
+in float v_along;
+uniform vec3 u_colour;
+out vec4 fragment;
+
+void main() {
+  fragment = vec4(u_colour, mix(0.5, 0.14, v_along));
+}`
+
+/**
+ * The ship: one point sprite where it stands, or where it is on its way.
+ *
+ * A diamond, the one shape on the sky that is not round, so it is never taken
+ * for a star, an echo or a ring. Its size is in pixels like every marker's,
+ * and it beats slowly unless motion is unwanted.
+ */
+const SHIP_VERTEX = `#version 300 es
+precision highp float;
+
+uniform vec2 u_position;
+uniform vec2 u_camera;
+uniform float u_scale;
+uniform vec2 u_viewport;
+
+void main() {
+  vec2 screen = (u_position - u_camera) * u_scale;
+  gl_Position = vec4(screen / (u_viewport * 0.5), 0.0, 1.0);
+  gl_PointSize = 22.0;
+}`
+
+const SHIP_FRAGMENT = `#version 300 es
+precision highp float;
+
+uniform vec3 u_colour;
+uniform float u_time;
+uniform float u_twinkle;
+out vec4 fragment;
+
+void main() {
+  vec2 offset = gl_PointCoord * 2.0 - 1.0;
+  float diamond = abs(offset.x) + abs(offset.y);
+  float outline = smoothstep(0.6, 0.7, diamond) * (1.0 - smoothstep(0.84, 0.96, diamond));
+  float core = exp(-28.0 * dot(offset, offset));
+  float beat = mix(1.0, 0.8 + 0.2 * sin(u_time * 2.0), u_twinkle);
+  float light = (outline + core * 0.9) * beat;
+  if (light <= 0.01) discard;
+  fragment = vec4(u_colour * light, light);
+}`
+
+/** The ship's mint: apart from the route's blue, the echo's grey and the gathering's gold. */
+const SHIP_COLOUR: [number, number, number] = [0.6, 0.94, 0.84]
+
+/** The size of the gathering's rings and of the smaller ones at the ends of the ship's routes, in pixels. */
+const GATHER_SIZE = 13
+const ROUTE_END_SIZE = 9
+
+/** The ship, as the renderer needs it: where it stands, and where its routes lead. */
+export interface ShipLayer {
+  x: number
+  y: number
+  routes: readonly { x: number; y: number }[]
+}
+
+/** Where the ship is drawn this frame, and whether its routes are: not while it is on its way. */
+export interface ShipFrame {
+  x: number
+  y: number
+  routes: boolean
+}
 
 /** One person's fog, as the renderer needs it. See `fog.ts`. */
 export interface FogLayer {
@@ -484,10 +582,22 @@ export class SkyRenderer {
   private readonly routeBuffer: WebGLBuffer
   private routePoints = 0
   private readonly gather: WebGLProgram
-  private readonly gatherUniforms: Record<'camera' | 'scale' | 'viewport' | 'colour', WebGLUniformLocation | null>
+  private readonly gatherUniforms: Record<'camera' | 'scale' | 'viewport' | 'colour' | 'size', WebGLUniformLocation | null>
   private readonly gatherVao: WebGLVertexArrayObject | null
   private readonly gatherBuffer: WebGLBuffer
   private gatherPoints = 0
+  // The ship: its routes as line pairs, the rings where they lead (drawn with
+  // the gathering's program), and the marker itself.
+  private readonly hyper: WebGLProgram
+  private readonly hyperUniforms: Record<'camera' | 'scale' | 'viewport' | 'colour', WebGLUniformLocation | null>
+  private readonly hyperVao: WebGLVertexArrayObject | null
+  private readonly hyperBuffer: WebGLBuffer
+  private hyperVertices = 0
+  private readonly routeEndVao: WebGLVertexArrayObject | null
+  private readonly routeEndBuffer: WebGLBuffer
+  private routeEnds = 0
+  private readonly ship: WebGLProgram
+  private readonly shipUniforms: Record<'position' | 'camera' | 'scale' | 'viewport' | 'time' | 'twinkle' | 'colour', WebGLUniformLocation | null>
   private readonly echo: WebGLProgram
   private readonly echoUniforms: Record<'camera' | 'scale' | 'viewport' | 'time' | 'twinkle' | 'colour', WebGLUniformLocation | null>
   private readonly echoVao: WebGLVertexArrayObject | null
@@ -657,6 +767,7 @@ export class SkyRenderer {
       scale: gl.getUniformLocation(gather, 'u_scale'),
       viewport: gl.getUniformLocation(gather, 'u_viewport'),
       colour: gl.getUniformLocation(gather, 'u_colour'),
+      size: gl.getUniformLocation(gather, 'u_size'),
     }
     const gatherBuffer = gl.createBuffer()
     if (!gatherBuffer) throw new Error('could not create a buffer')
@@ -667,6 +778,65 @@ export class SkyRenderer {
     const gathered = gl.getAttribLocation(gather, 'a_point')
     gl.enableVertexAttribArray(gathered)
     gl.vertexAttribPointer(gathered, 2, gl.FLOAT, false, 8, 0)
+
+    // The rings at the ends of the ship's routes: the gathering's program over
+    // a buffer of their own.
+    const routeEndBuffer = gl.createBuffer()
+    if (!routeEndBuffer) throw new Error('could not create a buffer')
+    this.routeEndBuffer = routeEndBuffer
+    this.routeEndVao = gl.createVertexArray()
+    gl.bindVertexArray(this.routeEndVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, routeEndBuffer)
+    gl.enableVertexAttribArray(gathered)
+    gl.vertexAttribPointer(gathered, 2, gl.FLOAT, false, 8, 0)
+
+    const hyper = gl.createProgram()
+    if (!hyper) throw new Error('could not create a program')
+    gl.attachShader(hyper, compile(gl, gl.VERTEX_SHADER, HYPER_VERTEX))
+    gl.attachShader(hyper, compile(gl, gl.FRAGMENT_SHADER, HYPER_FRAGMENT))
+    gl.linkProgram(hyper)
+    if (!gl.getProgramParameter(hyper, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(hyper) ?? 'the routes program failed to link')
+    }
+    this.hyper = hyper
+    this.hyperUniforms = {
+      camera: gl.getUniformLocation(hyper, 'u_camera'),
+      scale: gl.getUniformLocation(hyper, 'u_scale'),
+      viewport: gl.getUniformLocation(hyper, 'u_viewport'),
+      colour: gl.getUniformLocation(hyper, 'u_colour'),
+    }
+    const hyperBuffer = gl.createBuffer()
+    if (!hyperBuffer) throw new Error('could not create a buffer')
+    this.hyperBuffer = hyperBuffer
+    this.hyperVao = gl.createVertexArray()
+    gl.bindVertexArray(this.hyperVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, hyperBuffer)
+    // Interleaved (x, y, along).
+    const hyperPoint = gl.getAttribLocation(hyper, 'a_point')
+    gl.enableVertexAttribArray(hyperPoint)
+    gl.vertexAttribPointer(hyperPoint, 2, gl.FLOAT, false, 12, 0)
+    const along = gl.getAttribLocation(hyper, 'a_along')
+    gl.enableVertexAttribArray(along)
+    gl.vertexAttribPointer(along, 1, gl.FLOAT, false, 12, 8)
+
+    const ship = gl.createProgram()
+    if (!ship) throw new Error('could not create a program')
+    gl.attachShader(ship, compile(gl, gl.VERTEX_SHADER, SHIP_VERTEX))
+    gl.attachShader(ship, compile(gl, gl.FRAGMENT_SHADER, SHIP_FRAGMENT))
+    gl.linkProgram(ship)
+    if (!gl.getProgramParameter(ship, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(ship) ?? 'the ship program failed to link')
+    }
+    this.ship = ship
+    this.shipUniforms = {
+      position: gl.getUniformLocation(ship, 'u_position'),
+      camera: gl.getUniformLocation(ship, 'u_camera'),
+      scale: gl.getUniformLocation(ship, 'u_scale'),
+      viewport: gl.getUniformLocation(ship, 'u_viewport'),
+      time: gl.getUniformLocation(ship, 'u_time'),
+      twinkle: gl.getUniformLocation(ship, 'u_twinkle'),
+      colour: gl.getUniformLocation(ship, 'u_colour'),
+    }
 
     const echo = gl.createProgram()
     if (!echo) throw new Error('could not create a program')
@@ -757,6 +927,24 @@ export class SkyRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
   }
 
+  /**
+   * Puts the ship's routes on the sky, from where it stands, or takes them
+   * away. Uploaded when the ship moves; the marker itself is placed per frame,
+   * so it can fly between two stars.
+   */
+  setShip(ship: ShipLayer | null): void {
+    const gl = this.gl
+    const routes = ship?.routes ?? []
+    const lines = ship ? routes.flatMap(route => [ship.x, ship.y, 0, route.x, route.y, 1]) : []
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.hyperBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lines), gl.DYNAMIC_DRAW)
+    this.hyperVertices = lines.length / 3
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.routeEndBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(routes.flatMap(route => [route.x, route.y])), gl.DYNAMIC_DRAW)
+    this.routeEnds = routes.length
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
+  }
+
   resize(width: number, height: number): void {
     this.gl.viewport(0, 0, width, height)
   }
@@ -773,7 +961,8 @@ export class SkyRenderer {
     seconds: number,
     twinkle: number,
     marked?: Halo | null,
-    instruments: Instruments = { lens: false, until: null }
+    instruments: Instruments = { lens: false, until: null },
+    ship: ShipFrame | null = null
   ): void {
     const gl = this.gl
     gl.clearColor(0.027, 0.031, 0.051, 1)
@@ -843,7 +1032,43 @@ export class SkyRenderer {
       gl.uniform1f(this.gatherUniforms.scale, camera.scale)
       gl.uniform2f(this.gatherUniforms.viewport, viewport[0], viewport[1])
       gl.uniform3f(this.gatherUniforms.colour, ...GATHER_COLOUR)
+      gl.uniform1f(this.gatherUniforms.size, GATHER_SIZE)
       gl.drawArrays(gl.POINTS, 0, this.gatherPoints)
+      gl.bindVertexArray(vao)
+    }
+
+    // The ship over the marks and under the halo: its routes once it stands
+    // still, the rings where they lead, and the marker wherever it is.
+    if (ship) {
+      const vao = gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject | null
+      if (ship.routes && this.hyperVertices > 0) {
+        gl.bindVertexArray(this.hyperVao)
+        gl.useProgram(this.hyper)
+        gl.uniform2f(this.hyperUniforms.camera, camera.x, camera.y)
+        gl.uniform1f(this.hyperUniforms.scale, camera.scale)
+        gl.uniform2f(this.hyperUniforms.viewport, viewport[0], viewport[1])
+        gl.uniform3f(this.hyperUniforms.colour, ...SHIP_COLOUR)
+        gl.drawArrays(gl.LINES, 0, this.hyperVertices)
+
+        gl.bindVertexArray(this.routeEndVao)
+        gl.useProgram(this.gather)
+        gl.uniform2f(this.gatherUniforms.camera, camera.x, camera.y)
+        gl.uniform1f(this.gatherUniforms.scale, camera.scale)
+        gl.uniform2f(this.gatherUniforms.viewport, viewport[0], viewport[1])
+        gl.uniform3f(this.gatherUniforms.colour, ...SHIP_COLOUR)
+        gl.uniform1f(this.gatherUniforms.size, ROUTE_END_SIZE)
+        gl.drawArrays(gl.POINTS, 0, this.routeEnds)
+      }
+      gl.bindVertexArray(this.emptyVao)
+      gl.useProgram(this.ship)
+      gl.uniform2f(this.shipUniforms.position, ship.x, ship.y)
+      gl.uniform2f(this.shipUniforms.camera, camera.x, camera.y)
+      gl.uniform1f(this.shipUniforms.scale, camera.scale)
+      gl.uniform2f(this.shipUniforms.viewport, viewport[0], viewport[1])
+      gl.uniform1f(this.shipUniforms.time, seconds)
+      gl.uniform1f(this.shipUniforms.twinkle, twinkle)
+      gl.uniform3f(this.shipUniforms.colour, ...SHIP_COLOUR)
+      gl.drawArrays(gl.POINTS, 0, 1)
       gl.bindVertexArray(vao)
     }
 

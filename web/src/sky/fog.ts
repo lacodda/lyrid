@@ -16,7 +16,7 @@
  */
 
 import type { Label } from './labels'
-import type { Camera, Star } from './renderer'
+import type { Camera, Place, Star } from './renderer'
 import type { Bounds } from './Sky'
 import { STRIDE, type Sky } from './tiles'
 
@@ -74,6 +74,17 @@ export const OPEN_FLOOR = 0.5
 /** The side of a cell of the coarse map that decides whether a region's name is known, in layout units. */
 const CHART_CELL = 64
 
+/**
+ * What the ship adds to the fog: its lamp, which lights the sky around where it
+ * stands without opening anything, and the routes from there, which can be
+ * picked however dark they are -- they are where it can go next (ADR 0032).
+ */
+export interface ShipLight {
+  x: number
+  y: number
+  routes: readonly Place[]
+}
+
 /** One person's fog over one sky, ready for the renderer and the interface. */
 export interface Fog {
   /** `side * side` values, 0..255; row 0 is the sky's lowest y. */
@@ -94,9 +105,11 @@ export interface Fog {
   echoesOf: ReadonlyMap<number, readonly Echo[]>
   /** Coarse cells holding an open star. */
   charted: ReadonlySet<number>
+  /** The routes from where the ship stands, by star; empty without a ship. */
+  routes: ReadonlyMap<number, Place>
 }
 
-export function buildFog(sky: Sky, personal: PersonalSky): Fog {
+export function buildFog(sky: Sky, personal: PersonalSky, ship: ShipLight | null = null): Fog {
   const span = Math.max(sky.max_x - sky.min_x, sky.max_y - sky.min_y)
   const side = COVERAGE_SIDE
   const fog = {
@@ -106,7 +119,9 @@ export function buildFog(sky: Sky, personal: PersonalSky): Fog {
     originY: sky.min_y,
     span,
   }
-  paint(fog, personal.opened)
+  // The lamp is light like an open star's, and only light: it charts no
+  // region and names nothing, so it is painted and kept out of `charted`.
+  paint(fog, ship ? [...personal.opened, ship] : personal.opened)
 
   const packed = new Float32Array(personal.opened.length * STRIDE)
   const charted = new Set<number>()
@@ -136,6 +151,7 @@ export function buildFog(sky: Sky, personal: PersonalSky): Fog {
     echoes: new Map(personal.echoes.map(echo => [echo.artistId, echo])),
     echoesOf,
     charted,
+    routes: new Map((ship?.routes ?? []).map(route => [route.artistId, route])),
   }
 }
 
@@ -282,7 +298,7 @@ export function placeOpenNames(
 
 /** What the star under a click is, in the fog. */
 export function pickInFog(
-  fog: Pick<Fog, 'coverage' | 'side' | 'originX' | 'originY' | 'span' | 'opened' | 'echoes'>,
+  fog: Pick<Fog, 'coverage' | 'side' | 'originX' | 'originY' | 'span' | 'opened' | 'echoes' | 'routes'>,
   field: readonly Star[],
   at: { x: number; y: number },
   radius: number
@@ -303,6 +319,8 @@ export function pickInFog(
   // whether or not this level of the pyramid holds them.
   for (const star of fog.opened.values()) consider(star)
   for (const echo of fog.echoes.values()) consider({ artistId: echo.artistId, x: echo.x, y: echo.y, brightness: 0, year: 0 })
+  // And so are the ship's routes: they are drawn from it to wherever they lead.
+  for (const route of fog.routes.values()) consider({ ...route, brightness: 0, year: 0 })
 
   // A silhouette in the dark is not there to be read: that it is the only way
   // to learn a dark star's name is the fog.

@@ -51,6 +51,15 @@ and can be put away. The contract remembers the moment it was fulfilled - the
 moment of that third opening - and stays fulfilled whatever a later canon does
 to the neighbourhood.
 
+## The ship
+
+The expedition gives you a ship, based at your home port with a full tank. It
+hops along the threads of similarity from the star it stands at, jumps blind
+into sectors you have no thread into, and runs on the new stars you hear.
+[The ship](/lyrid/concepts/the-ship/) says how. A contract counts the stars you
+open, wherever you open them: the ship is a way to reach them, not a condition
+of counting.
+
 ## What is kept
 
 Your home port, by MusicBrainz id, and each contract: what it asks, the star it

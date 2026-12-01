@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next'
 import { cn } from 'dowel-ui'
 
-import { Sky, type Overview, type SkyState, type View } from '@/sky/Sky'
+import { Sky, type Overview, type ShipOnSky, type SkyState, type View } from '@/sky/Sky'
 import { NearbyStars } from '@/sky/NearbyStars'
 import { Instruments } from '@/sky/Instruments'
 import { Compass } from '@/sky/Compass'
@@ -16,6 +16,8 @@ import { bringOpenings, fetchPersonalSky, forget, openStar, remember as remember
 import { ModeChoice } from '@/ModeChoice'
 import { HomePortChoice } from '@/HomePortChoice'
 import { ContractPanel } from '@/sky/ContractPanel'
+import { ShipPanel } from '@/sky/ShipPanel'
+import { fetchShip, hop, jumpBlind, nextRoute, shipPlace, type Route as ShipRoute, type Ship } from '@/ship'
 import {
   NO_EXPEDITION,
   asksForHome,
@@ -53,6 +55,7 @@ import { AdminPage } from '@/AdminPage'
 import { fetchChanges, type SkyChanges as Changes } from '@/changes'
 import { count } from '@/metrics'
 import { retrying } from '@/retry'
+import { explain } from '@/refusal'
 import { useLanguage } from '@/lib/language'
 import type { Place, Star } from '@/sky/renderer'
 
@@ -622,11 +625,60 @@ export function App() {
   }, [exploring, refreshExpedition])
   const expedition = heldExpedition && heldExpedition.user === person ? heldExpedition.expedition : NO_EXPEDITION
 
+  // ------------------------------------------------------------------ ship
+  // The ship, kept with the account it belongs to for the reason the sky is,
+  // with how it came to where it stands: a hop glides there on the sky, a
+  // jump or a fresh answer is simply there. Asked for once the expedition has
+  // begun, and again whenever its fuel can have changed -- a star opened here,
+  // the ledger read again in the background (ADR 0032).
+  const [heldShip, setHeldShip] = useState<{ user: number; ship: Ship; arrival: 'glide' | 'jump' } | null>(null)
+  const [flying, setFlying] = useState(false)
+  const [shipNote, setShipNote] = useState<string | null>(null)
+  // The route the panel showed last, so "next route" walks through them.
+  const [lastRoute, setLastRoute] = useState<number | null>(null)
+  // Which flight is current: an answer to a refresh asked before a flight
+  // landed is older than the flight, and is dropped.
+  const shipGeneration = useRef(0)
+  const launched = exploring && me?.home_port != null
+  const refreshShip = useCallback(
+    (signal?: AbortSignal) => {
+      if (person === null) return
+      const mine = shipGeneration.current
+      retrying(() => fetchShip(signal), signal).then(
+        next => {
+          if (mine === shipGeneration.current) setHeldShip({ user: person, ship: next, arrival: 'jump' })
+        },
+        () => undefined
+      )
+    },
+    [person]
+  )
+  useEffect(() => {
+    if (!launched) return
+    const abort = new AbortController()
+    refreshShip(abort.signal)
+    const timer = window.setInterval(() => refreshShip(abort.signal), 5 * 60_000)
+    return () => {
+      abort.abort()
+      window.clearInterval(timer)
+    }
+  }, [launched, refreshShip])
+  const ship = launched && heldShip?.user === person ? heldShip.ship : null
+  const arrival = heldShip?.arrival ?? 'jump'
+  const shipLight = useMemo(() => {
+    const at = shipPlace(ship)
+    return ship && at ? { ...at, routes: ship.routes.map(route => ({ artistId: route.id, x: route.x, y: route.y })) } : null
+  }, [ship])
+  const shipOnSky = useMemo<ShipOnSky | null>(() => (shipLight ? { ...shipLight, arrival } : null), [shipLight, arrival])
+
   const personal = heldSky && heldSky.user === person ? heldSky.sky : EMPTY_SKY
   const skyLoaded = heldSky?.user === person
   const contract = exploring ? contractToShow(expedition, fulfilledHere, putAway) : null
   const skyExtent = overview?.sky ?? null
-  const fog = useMemo(() => (exploring && skyExtent ? buildFog(skyExtent, personal) : null), [exploring, skyExtent, personal])
+  const fog = useMemo(
+    () => (exploring && skyExtent ? buildFog(skyExtent, personal, shipLight) : null),
+    [exploring, skyExtent, personal, shipLight]
+  )
   const labels = useMemo(() => (fog ? chartLabels(allLabels, fog, t('fog.uncharted')) : allLabels), [fog, allLabels, t])
   // Nowhere this person has been, so the compass does not name it and the player
   // has no radio to offer for it.
@@ -654,14 +706,85 @@ export function App() {
           count('star_opened')
           refreshSky()
           refreshExpedition()
+          // A new star heard is fuel.
+          refreshShip()
           if (reveal && who.mode === 'explore') setListenNote(t('fog.lit', { name: star.name }))
         },
         // Heard all the same, and the next listen says so again.
         () => undefined
       )
     },
-    [refreshSky, refreshExpedition, t]
+    [refreshSky, refreshExpedition, refreshShip, t]
   )
+
+  // A hop along a route: the ship glides there, the camera goes with it and
+  // the card of the star it came to opens -- landing is the next thing to do.
+  const hopTo = useCallback(
+    (route: ShipRoute) => {
+      if (person === null) return
+      shipGeneration.current += 1
+      setFlying(true)
+      setShipNote(null)
+      hop(route.mbid)
+        .then(
+          flown => {
+            count('ship_flown')
+            setHeldShip({ user: person, ship: flown.ship, arrival: 'glide' })
+            setLastRoute(null)
+            const at = shipPlace(flown.ship)
+            if (at && flown.ship.star.id !== null) goTo({ artistId: flown.ship.star.id, ...at })
+          },
+          (failure: unknown) => {
+            setShipNote(explain(failure, 'ship.failed'))
+            refreshShip()
+          }
+        )
+        .finally(() => setFlying(false))
+    },
+    [person, goTo, refreshShip]
+  )
+
+  // A blind jump: how it came out is the server's word, said in the panel and
+  // on the card of wherever the ship came out.
+  const jump = useCallback(() => {
+    if (person === null) return
+    shipGeneration.current += 1
+    setFlying(true)
+    setShipNote(null)
+    jumpBlind()
+      .then(
+        flown => {
+          count('blind_jumped')
+          setHeldShip({ user: person, ship: flown.ship, arrival: 'jump' })
+          setLastRoute(null)
+          const { outcome, cost } = flown.flight
+          if (outcome === 'lost') {
+            setShipNote(t('ship.lost', { cost }))
+            return
+          }
+          setShipNote(t(outcome === 'bonus' ? 'ship.bonus' : 'ship.arrived'))
+          const at = shipPlace(flown.ship)
+          if (at && flown.ship.star.id !== null) goTo({ artistId: flown.ship.star.id, ...at })
+        },
+        (failure: unknown) => {
+          setShipNote(explain(failure, 'ship.failed'))
+          refreshShip()
+        }
+      )
+      .finally(() => setFlying(false))
+  }, [person, goTo, refreshShip, t])
+
+  const showNextRoute = useCallback(() => {
+    const next = nextRoute(ship, id => fogRef.current?.opened.has(id) ?? false, lastRoute)
+    if (!next) return
+    setLastRoute(next.id)
+    goTo({ artistId: next.id, x: next.x, y: next.y })
+  }, [ship, lastRoute, goTo])
+
+  const showShip = useCallback(() => {
+    const at = shipPlace(ship)
+    if (ship && at && ship.star.id !== null) goTo({ artistId: ship.star.id, ...at })
+  }, [ship, goTo])
   const onHeard = useCallback(
     (station: Station) => {
       // The signal keeps its name until the listener reaches it, and a note
@@ -973,6 +1096,10 @@ export function App() {
       sounding={playing?.id ?? null}
       listener={scrobbles !== null && (scrobbles.link !== null || scrobbles.listens > 0)}
       fog={fog}
+      ship={ship}
+      shipNote={shipNote}
+      onFly={hopTo}
+      flying={flying}
     />
   )
 
@@ -1017,6 +1144,23 @@ export function App() {
     </>
   )
 
+  // The ship. On a wide window it stands in the right column above the compass
+  // and the player -- the pieces that say where you are and what you hear --
+  // where the card is the piece that yields: the left column has no room left
+  // to give at a laptop's height (measured at 1440x900, it ran 59 px past its
+  // top). On a narrow screen it is a tool, not a call to act, and goes into the
+  // menu sheet.
+  const shipPanel = fog && ship && (
+    <ShipPanel
+      ship={ship}
+      busy={flying}
+      note={shipNote}
+      onToShip={shipPlace(ship) && ship.star.id !== null ? showShip : null}
+      onNextRoute={ship.routes.length > 0 ? showNextRoute : null}
+      onJump={jump}
+    />
+  )
+
   const progress = me?.mode && (
     <p className="m-0 font-mono text-2xs tracking-wide text-accent">
       {me.mode === 'explore' ? t('fog.chip', { count: personal.opened.length }) : t('fog.creative')}
@@ -1038,6 +1182,7 @@ export function App() {
           south, not the sheet being put away. */}
       {narrow && compass && <div data-base-ui-swipe-ignore>{compass}</div>}
       {!narrow && prompts}
+      {narrow && shipPanel}
       {/* The keyboard's way into the sky, and the one piece here that is not
           optional: without it the canvas has no reachable content at all. It
           is also the only piece that can usefully be shorter, so it is the one
@@ -1101,6 +1246,7 @@ export function App() {
         gathering={gatheringPoints}
         labels={labels}
         fog={fog}
+        ship={shipOnSky}
         onOverview={onOverview}
       />
 
@@ -1160,6 +1306,7 @@ export function App() {
             }}
           />
         )}
+        {!narrow && shipPanel}
         {/* The compass and the player side by side on a wide screen, where
             stacking them would leave the card a sliver; one above the other
             where the width is not there. The row hands pointer events back

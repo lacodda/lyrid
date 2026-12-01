@@ -16,6 +16,7 @@ pub mod metrics;
 pub mod refusal;
 pub mod relations;
 pub mod scrobbling;
+pub mod ship;
 pub mod spectrum;
 pub mod youth;
 

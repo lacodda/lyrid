@@ -10,7 +10,7 @@ In the [exploration mode](/lyrid/concepts/two-modes/) the sky starts dark and yo
 | State | What you see | What you can do |
 | --- | --- | --- |
 | **Open** | A star at full strength with its name beside it, drawn at every zoom | Everything: it is listed in view, and its card says when you lit it |
-| **Lit** | A star in colour, because an open star is near enough to light it | Click it, read it, listen to it |
+| **Lit** | A star in colour, because an open star - or [your ship's lamp](/lyrid/concepts/the-ship/) - is near enough to light it | Click it, read it, listen to it |
 | **Echo** | A dashed ring: one of the three closest unheard stars of an open one | Click it or follow it from the card of the star that reflects it |
 | **Dark** | A faint grey silhouette | Nothing yet. A click picks nothing, and the list of the view does not name it |
 
@@ -23,7 +23,7 @@ The silhouettes stay visible so the dark keeps its size and its shape. Regions y
 - **Your listening elsewhere**, read from a [linked ListenBrainz account or a Last.fm file](/lyrid/concepts/scrobbling/). Linking lights everyone you have ever heard.
 - **Naming an artist you love**, once, when the [expedition](/lyrid/concepts/the-expedition/) begins. That star is your home port, and lyrid remembers it was named.
 
-Search and the card are not hidden. You can look up any artist, fly there and read about them, and the star stays dark until you listen.
+Search and the card are not hidden. You can look up any artist, fly there and read about them, and the star stays dark until you listen. Nor does [the ship](/lyrid/concepts/the-ship/) decide what opens: a star opens wherever you hear it, whether or not the ship is there.
 
 ## Echoes
 

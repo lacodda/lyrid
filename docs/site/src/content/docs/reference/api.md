@@ -545,6 +545,38 @@ Needs a session. Sets out from an artist someone loves: `{"mbid": "…"}`. The s
 
 Refused with `400` when the artist is not a star on this sky (or is one of MusicBrainz's special purpose artists), and with `409` when the profile is not in the exploration mode or the expedition has already begun - it begins once.
 
+## `GET /api/me/ship`
+
+Needs a session. The [ship](/lyrid/concepts/the-ship/): the star it stands at, the fuel in the tank, what each way of flying burns, the routes from where it stands, and the last flight.
+
+```json
+{
+  "star": { "mbid": "afdb7919-059d-43c1-b668-ba1d265e7e42", "id": 962, "name": "Marvin Gaye", "x": -5.5, "y": 7.09 },
+  "fuel": 9,
+  "tank": 12,
+  "costs": { "hop": 1, "blind": 4 },
+  "routes": [{ "id": 1131, "mbid": "…", "x": 48.2, "y": -20.7 }],
+  "last": { "kind": "hop", "outcome": "arrived", "from": "…", "to": "afdb7919-059d-43c1-b668-ba1d265e7e42", "cost": 1, "at": "2026-12-01T10:00:00Z" }
+}
+```
+
+`star` is named as the expedition names a star: `id`, `name`, `x` and `y` are `null` when the sky on show does not hold it, and then `routes` is empty. The routes are the eight strongest neighbours of that star by the similarity the sky was laid out from, without MusicBrainz's special purpose artists, strongest first. `fuel` is worked out on every request from the moments new stars were first heard and the log of flights, and never stored. `last` is `null` before the first flight. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
+
+## `POST /api/me/ship/flights`
+
+Needs a session. Flies the ship: `{"kind": "hop", "to": "…"}` along a route to the star with that MusicBrainz id, or `{"kind": "blind"}` for a blind jump. Answers with the flight that was made and the ship as it stands after it:
+
+```json
+{
+  "flight": { "kind": "blind", "outcome": "lost", "from": "…", "to": null, "cost": 4, "at": "2026-12-01T10:05:00Z" },
+  "ship": { "star": { "…": "…" }, "fuel": 5, "tank": 12, "costs": { "hop": 1, "blind": 4 }, "routes": [], "last": { "…": "…" } }
+}
+```
+
+A hop always arrives and burns `costs.hop`. A blind jump comes out at an unheard star none of whose neighbours this person has heard; its `outcome` is `lost` one time in four (`to` is `null`, the ship stays, `costs.blind` is burnt), `bonus` one time in four (it arrives and burns nothing), and `arrived` otherwise. An id the canon has merged lands on the star it became.
+
+Refused with `409`: `no_ship` as for `GET`, `not_a_route` when the star is not among the routes of the star the ship stands at, `fuel_short` when the tank holds less than the flight's full price (a blind jump is paid for in full: a bonus is found, not bought), and `nowhere_to_jump` when no uncharted sector is left. A refused flight burns nothing and moves nothing.
+
 ## `PUT /api/me/openings/{mbid}`
 
 Needs a session. A star was listened to here: `{"how": "played"}` for thirty seconds of real sound in the player, or `{"how": "followed"}` for a link out followed to hear them. Answers `204`. Safe to send twice: the star stays open from the first time. An id the canon has merged lands on the star it became. A creative profile keeps nothing, and is answered the same.
@@ -666,7 +698,7 @@ signal_found      dossier_opened    listening_linked
 heard_shown       home_flown        youth_shown
 lastfm_brought    letter_asked      changes_opened
 mode_chosen       star_opened       expedition_begun
-contract_done
+contract_done     ship_flown        blind_jumped
 ```
 
 A name outside the list answers `404`. The list is what stops a client

@@ -159,6 +159,18 @@ refusals! {
     /// It did begin: what failed is reading it back for the answer.
     ExpeditionNotReadBack = "expedition_not_read_back", INTERNAL_SERVER_ERROR, "the expedition began, and could not be read back";
 
+    // ------------------------------------------------------------ the ship
+    /// Only the exploration mode has a ship, from the moment its expedition
+    /// begins.
+    NoShip = "no_ship", CONFLICT, "there is no ship until an expedition has begun";
+    NotARoute = "not_a_route", CONFLICT, "the ship has no route to that star from where it stands";
+    FuelShort = "fuel_short", CONFLICT, "the tank holds less fuel than that flight burns";
+    NowhereToJump = "nowhere_to_jump", CONFLICT, "there is no uncharted sector left to jump to";
+    ShipUnreadable = "ship_unreadable", INTERNAL_SERVER_ERROR, "the ship could not be read";
+    FlightNotMade = "flight_not_made", INTERNAL_SERVER_ERROR, "the flight could not be made";
+    /// It did fly: what failed is reading the ship back for the answer.
+    FlightNotReadBack = "flight_not_read_back", INTERNAL_SERVER_ERROR, "the ship flew, and could not be read back";
+
     // ------------------------------------------------------ listening
     ListeningUnreadable = "listening_unreadable", INTERNAL_SERVER_ERROR, "the listening could not be read";
     ListenBrainzTokenMalformed = "listenbrainz_token_malformed", BAD_REQUEST, "that does not look like a ListenBrainz token";
@@ -221,6 +233,17 @@ impl From<crate::expedition::Refusal> for Refusal {
             crate::expedition::Refusal::NotOnSky => Self::NotOnSky,
             crate::expedition::Refusal::NotExploring => Self::NotExploring,
             crate::expedition::Refusal::Begun => Self::ExpeditionBegun,
+        }
+    }
+}
+
+impl From<crate::ship::Refusal> for Refusal {
+    fn from(declined: crate::ship::Refusal) -> Self {
+        match declined {
+            crate::ship::Refusal::NoShip => Self::NoShip,
+            crate::ship::Refusal::NotARoute => Self::NotARoute,
+            crate::ship::Refusal::FuelShort => Self::FuelShort,
+            crate::ship::Refusal::NowhereToJump => Self::NowhereToJump,
         }
     }
 }

@@ -128,6 +128,18 @@ An address under `/api` that is not a route answers `404` with `no_such_route`, 
 | `expedition_unreadable` | 500 | the expedition could not be read |
 | `expedition_not_read_back` | 500 | the expedition began, and could not be read back |
 
+### The ship
+
+| Code | Status | Phrase |
+| --- | --- | --- |
+| `no_ship` | 409 | there is no ship until an expedition has begun |
+| `not_a_route` | 409 | the ship has no route to that star from where it stands |
+| `fuel_short` | 409 | the tank holds less fuel than that flight burns |
+| `nowhere_to_jump` | 409 | there is no uncharted sector left to jump to |
+| `ship_unreadable` | 500 | the ship could not be read |
+| `flight_not_made` | 500 | the flight could not be made |
+| `flight_not_read_back` | 500 | the ship flew, and could not be read back |
+
 ### Listening
 
 | Code | Status | Phrase |

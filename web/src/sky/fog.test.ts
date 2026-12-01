@@ -130,6 +130,27 @@ describe('picking in the fog', () => {
     const fog = fogOf({ opened: [open(1, 0, 0)], echoes: [echo(2, 4, 0, [1])] })
     expect(pickInFog(fog, [field(3, 8, 0)], { x: 3.5, y: 0 }, 10)?.artistId).toBe(2)
   })
+
+  it('takes a route from the ship however dark it is, and nothing else out there', () => {
+    const fog = buildFog(sky, { opened: [], echoes: [] }, { x: 500, y: 500, routes: [{ artistId: 7, x: -400, y: 0 }] })
+    expect(pickInFog(fog, [], { x: -400, y: 0 }, 5)?.artistId).toBe(7)
+    expect(pickInFog(fog, [field(8, -380, 0)], { x: -380, y: 0 }, 5)).toBeNull()
+  })
+})
+
+describe("the ship's lamp", () => {
+  it('lights the sky around the ship, so the stars there can be read and picked', () => {
+    const fog = buildFog(sky, { opened: [], echoes: [] }, { x: 300, y: -200, routes: [] })
+    expect(litAt(fog, 300, -200)).toBe(1)
+    expect(pickInFog(fog, [field(9, 303, -200)], { x: 303, y: -200 }, 1)?.artistId).toBe(9)
+  })
+
+  it('opens nothing and charts nothing: no star of its own, and the region keeps no name', () => {
+    const fog = buildFog(sky, { opened: [], echoes: [] }, { x: 300, y: -200, routes: [] })
+    expect(fog.opened.size).toBe(0)
+    expect(fog.packed.length).toBe(0)
+    expect(chartedAt(fog, 300, -200)).toBe(false)
+  })
 })
 
 describe('the list of the view', () => {

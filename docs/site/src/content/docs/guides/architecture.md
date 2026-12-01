@@ -95,6 +95,12 @@ next to the code it constrains:
 - [0024 · The sky from the people who listen](https://github.com/lacodda/lyrid/blob/main/docs/adr/0024-the-sky-from-the-people-who-listen.md)
 - [0025 · bzip2 on every core, and most lines never parsed](https://github.com/lacodda/lyrid/blob/main/docs/adr/0025-bzip2-on-every-core.md)
 - [0026 · The fog, and progress that survives a new canon](https://github.com/lacodda/lyrid/blob/main/docs/adr/0026-the-fog-and-progress-across-editions.md)
+- [0027 · Dependabot is off on purpose](https://github.com/lacodda/lyrid/blob/main/docs/adr/0027-dependabot-is-off.md)
+- [0028 · The expedition, and contracts read from the openings](https://github.com/lacodda/lyrid/blob/main/docs/adr/0028-the-expedition-and-its-contracts.md)
+- [0029 · A sky that remembers itself](https://github.com/lacodda/lyrid/blob/main/docs/adr/0029-a-sky-that-remembers-itself.md)
+- [0030 · Refusals carry a code](https://github.com/lacodda/lyrid/blob/main/docs/adr/0030-refusals-carry-a-code.md)
+- [0031 · Sheets on a narrow screen](https://github.com/lacodda/lyrid/blob/main/docs/adr/0031-sheets-on-a-narrow-screen.md)
+- [0032 · The ship: routes, fuel read from what is new, and the blind jump](https://github.com/lacodda/lyrid/blob/main/docs/adr/0032-the-ship-and-its-fuel.md)
 
 ## Releases
 

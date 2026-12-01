@@ -4,8 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { advance } from './flight'
 import { pickInFog, placeOpenNames, type Fog } from './fog'
 import { layerFor, placeLabels, type Label } from './labels'
-import { SkyRenderer, type Camera, type Halo, type Instruments, type Star } from './renderer'
+import { SkyRenderer, type Camera, type Halo, type Instruments, type ShipFrame, type ShipLayer, type Star } from './renderer'
 import { pinch, type Point } from './touch'
+import { glideAt, type Glide } from './voyage'
 import { fetchLevel, fetchSky, levelFor, neighbouringLevels, tileAction, type Sky as SkyMeta, type Tile } from './tiles'
 
 /** The whole sky at a glance: its extent and its brightest stars. */
@@ -48,6 +49,12 @@ export interface View {
   scale: number
 }
 
+/** The ship as the sky draws it, and how it came to where it stands. */
+export interface ShipOnSky extends ShipLayer {
+  /** A hop glides from where the ship was drawn; a jump comes out at once. */
+  arrival: 'glide' | 'jump'
+}
+
 interface Props {
   onState?: (state: SkyState) => void
   onPick?: (star: Star | null) => void
@@ -80,6 +87,8 @@ interface Props {
   labels?: readonly Label[]
   /** This person's fog, in the mode that has one. */
   fog?: Fog | null
+  /** This person's ship, in the mode that has one, once the expedition has begun. */
+  ship?: ShipOnSky | null
   /**
    * Handed the sky's extent and its level-0 stars once they have loaded, for
    * whatever draws the sky small — the minimap. Handed over rather than
@@ -95,7 +104,7 @@ interface Props {
  * entirely. A component that re-rendered per frame would spend more time in
  * reconciliation than in drawing.
  */
-export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, onOverview }: Props) {
+export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, ship, onOverview }: Props) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // Names are text, and text on a WebGL canvas means a glyph atlas; a 2D
@@ -167,6 +176,28 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
     fogRef.current = fog ?? null
     fogChanged.current = true
   }, [fog])
+  // The ship: its routes uploaded when it moves, and its marker placed every
+  // frame, gliding from where it was last drawn when it hops. `undefined` in
+  // the pending slot is nothing to upload; `null` is the ship taken away.
+  const shipRef = useRef<{ layer: ShipLayer; glide: Glide | null } | null>(null)
+  const drawnShip = useRef<{ x: number; y: number } | null>(null)
+  const pendingShip = useRef<ShipLayer | null | undefined>(undefined)
+  useEffect(() => {
+    const previous = shipRef.current
+    pendingShip.current = ship ?? null
+    if (!ship) {
+      shipRef.current = null
+      drawnShip.current = null
+      return
+    }
+    // Not moved, a glide under way carries on; moved by a jump, or with
+    // nothing drawn yet to glide from, the ship is simply where it is.
+    const moved = previous !== null && (previous.layer.x !== ship.x || previous.layer.y !== ship.y)
+    const from = drawnShip.current
+    let glide = previous?.glide ?? null
+    if (moved) glide = ship.arrival === 'glide' && from ? { from, to: { x: ship.x, y: ship.y }, start: performance.now() } : null
+    shipRef.current = { layer: ship, glide }
+  }, [ship])
   const onOverviewRef = useRef(onOverview)
   useEffect(() => {
     onOverviewRef.current = onOverview
@@ -299,6 +330,12 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
               renderer.setRoute(pendingRoute.current)
               pendingRoute.current = null
             }
+            if (pendingShip.current !== undefined) {
+              renderer.setShip(pendingShip.current)
+              pendingShip.current = undefined
+            }
+            const shipFrame = frameOfShip(shipRef.current, now, reduceMotion.matches)
+            drawnShip.current = shipFrame && { x: shipFrame.x, y: shipFrame.y }
 
             const wantsCapture = pendingCapture.current
             if (flight.current && advance(camera.current, flight.current, reduceMotion.matches)) {
@@ -312,7 +349,8 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
               now * 0.001,
               reduceMotion.matches ? 0 : 1,
               markedRef.current,
-              instrumentsRef.current
+              instrumentsRef.current,
+              shipFrame
             )
             if (names && context) {
               drawNames(context, names, sky, camera.current, canvas.width, labelsRef.current, fogRef.current)
@@ -592,6 +630,18 @@ function drawRegionNames(
     context.fillStyle = layer === 'genre' ? 'rgba(214, 222, 240, 0.72)' : 'rgba(190, 204, 232, 0.8)'
     context.fillText(text(label), x, y)
   }
+}
+
+/**
+ * Where the ship is drawn this frame. A finished glide is dropped, so the
+ * routes come back the frame the ship arrives and a later move starts fresh.
+ */
+function frameOfShip(ship: { layer: ShipLayer; glide: Glide | null } | null, now: number, instant: boolean): ShipFrame | null {
+  if (!ship) return null
+  if (!ship.glide) return { x: ship.layer.x, y: ship.layer.y, routes: true }
+  const at = glideAt(ship.glide, now, instant)
+  if (at.arrived) ship.glide = null
+  return { x: at.x, y: at.y, routes: at.arrived }
 }
 
 /** The closest the camera goes: past this there is no more detail to show. */

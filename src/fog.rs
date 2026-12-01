@@ -409,6 +409,24 @@ async fn carry_one(conn: &mut PgConnection, user: i32, edition: i16) -> sqlx::Re
     .bind(user)
     .execute(&mut *conn)
     .await?;
+    // And so does the ship's log: where each flight set off from and came out,
+    // so the ship stands at the star its last arrival became.
+    sqlx::query(
+        "UPDATE flight f SET from_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE f.user_id = $1 AND f.from_mbid = r.mbid",
+    )
+    .bind(user)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE flight f SET to_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE f.user_id = $1 AND f.to_mbid = r.mbid",
+    )
+    .bind(user)
+    .execute(&mut *conn)
+    .await?;
 
     sqlx::query("UPDATE user_profile SET canon_edition = $2 WHERE user_id = $1")
         .bind(user)
@@ -451,6 +469,7 @@ mod tests {
             "star_opening",
             "user_profile",
             "contract",
+            "flight",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {schema}.{table} (LIKE public.{table} INCLUDING ALL)"
@@ -870,6 +889,41 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(held, [(Some(id(10)), id(10)), (Some(id(20)), id(20))]);
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn carrying_moves_where_the_ship_flew_from_and_to() {
+        let Some(pool) = database().await else { return };
+        let mut tx = pool.begin().await.unwrap();
+        sandbox(&mut tx).await;
+        star(&mut tx, 10, id(10), "Survivor").await;
+        sqlx::query("INSERT INTO artist_redirect (mbid, artist_id) VALUES ($1, 10)")
+            .bind(id(91))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        profile(&mut tx, 1, Some("explore")).await;
+        // A hop to a star MusicBrainz then merged, a hop on from it, and a
+        // blind jump that misfired there and came out nowhere.
+        sqlx::query(
+            "INSERT INTO flight (user_id, kind, from_mbid, to_mbid, outcome, cost) VALUES
+                 (1, 'hop', $1, $2, 'arrived', 1),
+                 (1, 'hop', $2, $1, 'arrived', 1),
+                 (1, 'blind', $2, NULL, 'lost', 4)",
+        )
+        .bind(id(20))
+        .bind(id(91))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+        carry_one(&mut tx, 1, 3).await.unwrap();
+        let log: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as("SELECT from_mbid, to_mbid FROM flight WHERE user_id = 1 ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(log, [(id(20), Some(id(10))), (id(10), Some(id(20))), (id(10), None)]);
         tx.rollback().await.unwrap();
     }
 

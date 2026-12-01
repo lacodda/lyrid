@@ -217,7 +217,8 @@ pub async fn contracts(conn: &mut PgConnection, user: i32) -> sqlx::Result<Vec<C
     Ok(contracts)
 }
 
-fn placed(mbid: Uuid, id: Option<i32>, name: Option<String>, x: Option<f32>, y: Option<f32>) -> Port {
+/// A star as the expedition and the ship name it, from what a query found.
+pub(crate) fn placed(mbid: Uuid, id: Option<i32>, name: Option<String>, x: Option<f32>, y: Option<f32>) -> Port {
     // A place without both coordinates is no place.
     let (x, y) = match (x, y) {
         (Some(x), Some(y)) => (Some(x), Some(y)),
