@@ -14,14 +14,14 @@ authors = ["Kirill Lakhtachev <lahtachev@gmail.com>"]
 exclude = ["docs/", "web/", ".github/", "cliff.toml", "rustfmt.toml"]
 
 [dependencies]
-anyhow = "1.0.104"
+anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = "0.8.9"
 bzip2 = "0.6.1"
 # The byte buffers Parquet's reader is handed: already in the tree through
 # axum, named here because the feed implements Parquet's reader over them.
 bytes = "1.12"
-clap = { version = "4.6.9", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 # Last.fm exports arrive as CSV with quoted fields that may hold commas and
 # line breaks: a reader that gets that right is a library, not twenty lines.
 csv = "1.4"
@@ -58,7 +58,7 @@ ureq = "3.5"
 # v5: a listen from a Last.fm file is identified by a UUID derived from its
 # names, so the same file uploaded twice is the same rows.
 uuid = { version = "1.29.3", features = ["serde", "v5"] }
-zstd = "0.14.4"
+zstd = "0.14.5"
 
 [dev-dependencies]
 # The integration suites read `.env` for their own database variable, so the
