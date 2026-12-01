@@ -391,42 +391,7 @@ async fn carry_one(conn: &mut PgConnection, user: i32, edition: i16) -> sqlx::Re
         .rows_affected()
     };
 
-    // The expedition names stars by id too: the home port and the star each
-    // contract is about follow a merge the way an opening does.
-    sqlx::query(
-        "UPDATE user_profile p SET home_port = a.mbid
-         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
-         WHERE p.user_id = $1 AND p.home_port = r.mbid",
-    )
-    .bind(user)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE contract c SET star_mbid = a.mbid
-         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
-         WHERE c.user_id = $1 AND c.star_mbid = r.mbid",
-    )
-    .bind(user)
-    .execute(&mut *conn)
-    .await?;
-    // And so does the ship's log: where each flight set off from and came out,
-    // so the ship stands at the star its last arrival became.
-    sqlx::query(
-        "UPDATE flight f SET from_mbid = a.mbid
-         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
-         WHERE f.user_id = $1 AND f.from_mbid = r.mbid",
-    )
-    .bind(user)
-    .execute(&mut *conn)
-    .await?;
-    sqlx::query(
-        "UPDATE flight f SET to_mbid = a.mbid
-         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
-         WHERE f.user_id = $1 AND f.to_mbid = r.mbid",
-    )
-    .bind(user)
-    .execute(&mut *conn)
-    .await?;
+    carry_the_expedition(conn, user).await?;
 
     sqlx::query("UPDATE user_profile SET canon_edition = $2 WHERE user_id = $1")
         .bind(user)
@@ -434,6 +399,30 @@ async fn carry_one(conn: &mut PgConnection, user: i32, edition: i16) -> sqlx::Re
         .execute(&mut *conn)
         .await?;
     Ok((moved, listens))
+}
+
+/// The expedition and the ship name stars by id too: the home port, the star
+/// each contract is about, and where each flight set off from and came out
+/// follow a merge the way an opening does -- so the ship stands at the star its
+/// last arrival became. Inside the caller's transaction.
+async fn carry_the_expedition(conn: &mut PgConnection, user: i32) -> sqlx::Result<()> {
+    for rewrite in [
+        "UPDATE user_profile p SET home_port = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE p.user_id = $1 AND p.home_port = r.mbid",
+        "UPDATE contract c SET star_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE c.user_id = $1 AND c.star_mbid = r.mbid",
+        "UPDATE flight f SET from_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE f.user_id = $1 AND f.from_mbid = r.mbid",
+        "UPDATE flight f SET to_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE f.user_id = $1 AND f.to_mbid = r.mbid",
+    ] {
+        sqlx::query(rewrite).bind(user).execute(&mut *conn).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

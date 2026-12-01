@@ -950,15 +950,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
     .await?;
 
     let (openings, contracts) = export_progress(pool, user_id).await?;
-
-    // The ship's log. Where it stands and what it holds are not here because
-    // they are not held: they are this log, and the openings, read.
-    let flights = sqlx::query_as::<_, (String, String, uuid::Uuid, Option<uuid::Uuid>, i16, OffsetDateTime)>(
-        "SELECT kind, outcome, from_mbid, to_mbid, cost, flown_at FROM flight WHERE user_id = $1 ORDER BY flown_at, id",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?;
+    let flights = export_flights(pool, user_id).await?;
 
     Ok(Some(serde_json::json!({
         "exported_at": stamp(OffsetDateTime::now_utc()),
@@ -998,17 +990,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         })),
         "openings": openings,
         "contracts": contracts,
-        "flights": flights
-            .into_iter()
-            .map(|(kind, outcome, from, to, cost, flown_at)| serde_json::json!({
-                "kind": kind,
-                "outcome": outcome,
-                "from_mbid": from,
-                "to_mbid": to,
-                "cost": cost,
-                "flown_at": stamp(flown_at),
-            }))
-            .collect::<Vec<_>>(),
+        "flights": flights,
         "listens": listens
             .into_iter()
             .map(|(listened_at, recording, artists, seconds, light, source)| serde_json::json!({
@@ -1021,6 +1003,33 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
             }))
             .collect::<Vec<_>>(),
     })))
+}
+
+/// The ship's log, for an export. Where the ship stands and what it holds are
+/// not here because they are not held: they are this log, and the openings,
+/// read.
+async fn export_flights(pool: &PgPool, user_id: i32) -> sqlx::Result<serde_json::Value> {
+    let flights = sqlx::query_as::<_, (String, String, uuid::Uuid, Option<uuid::Uuid>, i16, OffsetDateTime)>(
+        "SELECT kind, outcome, from_mbid, to_mbid, cost, flown_at FROM flight WHERE user_id = $1 ORDER BY flown_at, id",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(serde_json::Value::from(
+        flights
+            .into_iter()
+            .map(|(kind, outcome, from, to, cost, flown_at)| {
+                serde_json::json!({
+                    "kind": kind,
+                    "outcome": outcome,
+                    "from_mbid": from,
+                    "to_mbid": to,
+                    "cost": cost,
+                    "flown_at": stamp(flown_at),
+                })
+            })
+            .collect::<Vec<_>>(),
+    ))
 }
 
 /// The game's part of an export: the stars opened here, and the contracts.
