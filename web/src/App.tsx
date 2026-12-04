@@ -38,7 +38,7 @@ import { HaloPicker, HALO_COLOURS, HALO_DEFAULT } from '@/sky/HaloPicker'
 import { HALO_SHAPES, type HaloShape, type Instruments as InstrumentSettings } from '@/sky/renderer'
 import { Player } from '@/sky/Player'
 import { Sheet } from '@/sky/Sheet'
-import { aboveSheet, sheetHeight, useNarrow } from '@/sky/narrow'
+import { aimInto, freeRoom, sheetPlace, useLayout, type Room } from '@/sky/layout'
 import { follows, localDay, newSeed, refill, sounding, stepRadio, type Listening } from '@/sky/listening'
 import { useRegion } from '@/sky/region'
 import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type Nebula, type Station } from '@/api'
@@ -76,9 +76,10 @@ const Dossier = lazy(() => import('@/sky/Dossier').then(module => ({ default: mo
  * someone else. See `location.ts` for why the two live in different halves of
  * the URL.
  *
- * At a phone's width the same pieces are arranged another way -- the card and
- * the left column become sheets that rise from the bottom edge, the player
- * moves under the search box -- and `narrow.ts` says why (ADR 0031).
+ * On a phone the same pieces are arranged another way -- the card and the left
+ * column become sheets, from the bottom edge with the player under the search
+ * box when the phone is upright, from the right edge with the player on the
+ * left when it is on its side -- and `layout.ts` says why (ADR 0031, 0033).
  *
  * An account adds memory to all of that and takes nothing away: a visitor who
  * never signs in gets the same sky, with their marker remembered per browser
@@ -101,34 +102,33 @@ export function App() {
   const [target, setTarget] = useState<View | null>(null)
   const [me, setMe] = useState<Me | null>(null)
 
-  // ---------------------------------------------------------------- narrow
-  // Whether this is the narrow layout, and whether its menu sheet is up.
-  const narrow = useNarrow()
+  // ---------------------------------------------------------------- layout
+  // Which arrangement this is, and whether the menu sheet is up. `compact` is
+  // either phone arrangement: the card and the tools live in sheets there.
+  const layout = useLayout()
+  const narrow = layout === 'narrow'
+  const short = layout === 'short'
+  const compact = layout !== 'wide'
   const [tools, setTools] = useState(false)
-  // The window's height and where the pieces under the search box end, both
-  // in CSS pixels: what a sheet's height is worked out from. Measured rather
-  // than known, because the player there is two heights and a route panel can
-  // join it.
-  const [room, setRoom] = useState({ height: 0, ceiling: 0 })
+  // The window and the column of pieces under the search box, in CSS pixels:
+  // what a sheet's place and the free part of the sky are worked out from.
+  // Measured rather than known, because the player there is two heights and a
+  // route panel can join it.
+  const [room, setRoom] = useState<Room>({ width: 0, height: 0, column: { top: 0, right: 0, bottom: 0 } })
 
   // What aiming a flight reads, for callbacks that must stay stable -- the
   // sky's `onPick` among them, which would rebuild the canvas if it changed.
-  const sight = useRef<{ narrow: boolean; height: number; ceiling: number; state: SkyState | null }>({
-    narrow: false,
-    height: 0,
-    ceiling: 0,
-    state: null,
-  })
+  const sight = useRef<{ layout: typeof layout; room: Room; state: SkyState | null }>({ layout: 'wide', room, state: null })
   useEffect(() => {
-    sight.current = { narrow, height: room.height, ceiling: room.ceiling, state }
-  }, [narrow, room, state])
+    sight.current = { layout, room, state }
+  }, [layout, room, state])
 
-  // Where the camera goes to show a star: the star itself, or on a narrow
-  // screen the place that puts it above the sheet its card opens in.
+  // Where the camera goes to show a star: the star itself, or on a phone the
+  // place that puts it in the sky its card's sheet and the column leave free.
   const aim = useCallback((star: { x: number; y: number }, scale: number): View => {
-    const { narrow, height, ceiling, state } = sight.current
-    if (!narrow || !state) return { x: star.x, y: star.y, scale }
-    return aboveSheet(star, scale, state, height, ceiling)
+    const { layout, room, state } = sight.current
+    if (layout === 'wide' || !state) return { x: star.x, y: star.y, scale }
+    return aimInto(star, scale, state, room, freeRoom(layout, room))
   }, [])
 
   // Read once, before anything renders: the opening view must reach the sky
@@ -207,12 +207,12 @@ export function App() {
       reach(star.artistId)
       setTools(false)
       // A star picked on the map is already on screen; flying to it would yank
-      // the view out from under the click. Except on a narrow screen, where
-      // the card rises over the lower half of the sky and may well cover the
-      // star it is about: there the view moves just enough to keep it in
-      // sight, at the distance it was picked from.
-      const { narrow, state } = sight.current
-      if (narrow && state) setTarget(aim(star, state.view.scale))
+      // the view out from under the click. Except on a phone, where the card
+      // comes over a good part of the sky and may well cover the star it is
+      // about: there the view moves just enough to keep it in sight, at the
+      // distance it was picked from.
+      const { layout, state } = sight.current
+      if (layout !== 'wide' && state) setTarget(aim(star, state.view.scale))
     },
     [reach, aim]
   )
@@ -392,7 +392,7 @@ export function App() {
   const playing = sounding(listening)
 
   // The last star picked, kept after its card is closed: the sheet a card
-  // lives in on a narrow screen slides away with the card still in it.
+  // lives in on a phone slides away with the card still in it.
   // Adjusted while rendering, which is how React asks for state that follows
   // a prop to be kept.
   const [shownCard, setShownCard] = useState<Place | null>(null)
@@ -877,35 +877,60 @@ export function App() {
   const headerRef = useRef<HTMLElement>(null)
   const columnRef = useRef<HTMLDivElement>(null)
 
-  // The narrow layout's measurements, kept as the window turns and as the
-  // player under the search box starts and stops. `page` is here because a
+  // The phone arrangements' measurements, kept as the window turns and as the
+  // player in the column starts and stops. `page` is here because a
   // standalone page takes the sky's elements away and closing it brings new
   // ones.
   useEffect(() => {
     const main = mainRef.current
     const column = columnRef.current
-    if (!narrow || !main || !column) return
+    if (!compact || !main || !column) return
     const measure = () => {
       const frame = main.getBoundingClientRect()
-      const next = { height: Math.round(frame.height), ceiling: Math.round(column.getBoundingClientRect().bottom - frame.top) }
-      setRoom(current => (current.height === next.height && current.ceiling === next.ceiling ? current : next))
+      const box = column.getBoundingClientRect()
+      const next: Room = {
+        width: Math.round(frame.width),
+        height: Math.round(frame.height),
+        column: {
+          top: Math.round(box.top - frame.top),
+          right: Math.round(box.right - frame.left),
+          bottom: Math.round(box.bottom - frame.top),
+        },
+      }
+      setRoom(current =>
+        current.width === next.width &&
+        current.height === next.height &&
+        current.column.top === next.column.top &&
+        current.column.right === next.column.right &&
+        current.column.bottom === next.column.bottom
+          ? current
+          : next
+      )
     }
     const observer = new ResizeObserver(measure)
     observer.observe(main)
     observer.observe(column)
     measure()
     return () => observer.disconnect()
-  }, [narrow, page])
+  }, [compact, page])
 
   const frame = useCallback((): Frame => {
     const main = mainRef.current?.getBoundingClientRect()
     if (!main) return WHOLE
-    if (sight.current.narrow) {
+    const column = columnRef.current?.getBoundingClientRect()
+    if (sight.current.layout === 'narrow') {
       // Under the pieces at the top, with room for the panel that names what
       // is marked to join them, and above the menu button in the corner.
-      const top = columnRef.current ? columnRef.current.getBoundingClientRect().bottom - main.top + GATHERING_ROW + EDGE : 0
+      const top = column ? column.bottom - main.top + GATHERING_ROW + EDGE : 0
       const bottom = leftRef.current ? main.bottom - leftRef.current.getBoundingClientRect().top + EDGE : 0
       return freeFrame(main.width, main.height, { left: EDGE, right: EDGE, top, bottom })
+    }
+    if (sight.current.layout === 'short') {
+      // Right of the column, where the panel that names what is marked joins
+      // the player, and under the search box.
+      const left = column ? column.right - main.left + EDGE : 0
+      const top = column ? column.top - main.top : 0
+      return freeFrame(main.width, main.height, { left, right: EDGE, top, bottom: EDGE })
     }
     const left = leftRef.current ? leftRef.current.getBoundingClientRect().right - main.left + EDGE : 0
     const top = headerRef.current ? headerRef.current.getBoundingClientRect().bottom - main.top + EDGE : 0
@@ -1117,8 +1142,9 @@ export function App() {
   )
 
   // What the expedition asks next. Calls to act rather than tools, so on a
-  // narrow screen they stay on the sky when the rest of the column goes
-  // behind the menu button.
+  // phone they stay on the sky when the rest of the column goes behind the
+  // menu button: above the button on a phone held upright, under the player
+  // on one on its side.
   const prompts = (
     <>
       {fog && skyLoaded && personal.opened.length === 0 && (
@@ -1148,8 +1174,8 @@ export function App() {
   // and the player -- the pieces that say where you are and what you hear --
   // where the card is the piece that yields: the left column has no room left
   // to give at a laptop's height (measured at 1440x900, it ran 59 px past its
-  // top). On a narrow screen it is a tool, not a call to act, and goes into the
-  // menu sheet.
+  // top). On a phone it is a tool, not a call to act, and goes into the menu
+  // sheet.
   const shipPanel = fog && ship && (
     <ShipPanel
       ship={ship}
@@ -1161,6 +1187,14 @@ export function App() {
     />
   )
 
+  // The one button the rest of the left column is behind on a phone.
+  const menuButton = (
+    <Button className="glass pointer-events-auto" aria-expanded={tools} onClick={() => setTools(open => !open)}>
+      <span aria-hidden="true">☰</span>
+      {t('narrow.menu')}
+    </Button>
+  )
+
   const progress = me?.mode && (
     <p className="m-0 font-mono text-2xs tracking-wide text-accent">
       {me.mode === 'explore' ? t('fog.chip', { count: personal.opened.length }) : t('fog.creative')}
@@ -1169,7 +1203,7 @@ export function App() {
 
   // The left column: the observer's instruments, the nearest stars, the
   // account and what goes with it. A column over the sky on a wide window, the
-  // content of the menu sheet on a narrow one -- the same pieces either way.
+  // content of the menu sheet on a phone -- the same pieces either way.
   const stack = state && (
     <>
       {/* The second piece that yields, after the nearby list: with both
@@ -1177,18 +1211,18 @@ export function App() {
           and the two share the squeeze by scrolling inside themselves instead
           of one of them vanishing and the column running off the top. In the
           sheet nothing needs to yield: the sheet scrolls. */}
-      <Instruments className={narrow ? 'w-full shrink-0' : 'mb-auto min-h-0 overflow-y-auto'} value={instruments} onChange={setInstruments} />
-      {/* The small sky is dragged on, and a drag downward there is a flight
-          south, not the sheet being put away. */}
-      {narrow && compass && <div data-base-ui-swipe-ignore>{compass}</div>}
-      {!narrow && prompts}
-      {narrow && shipPanel}
+      <Instruments className={compact ? 'w-full shrink-0' : 'mb-auto min-h-0 overflow-y-auto'} value={instruments} onChange={setInstruments} />
+      {/* The small sky is dragged on, and a drag there is a flight across
+          the sky, not the sheet being put away. */}
+      {compact && compass && <div data-base-ui-swipe-ignore>{compass}</div>}
+      {!compact && prompts}
+      {compact && shipPanel}
       {/* The keyboard's way into the sky, and the one piece here that is not
           optional: without it the canvas has no reachable content at all. It
           is also the only piece that can usefully be shorter, so it is the one
           that shrinks -- `min-h-0` because a flex child will not shrink below
           its content otherwise. */}
-      <NearbyStars className={narrow ? 'w-full shrink-0' : 'min-h-0'} visible={state.visible} onPick={goTo} fog={fog} />
+      <NearbyStars className={compact ? 'w-full shrink-0' : 'min-h-0'} visible={state.visible} onPick={goTo} fog={fog} />
       <AccountPanel me={me} onSignedIn={adopt} onSignedOut={() => adopt(null)} onCharter={openCharter} onStand={openStand} />
       {me && (
         <ListeningPanel
@@ -1250,72 +1284,85 @@ export function App() {
         onOverview={onOverview}
       />
 
-      <header ref={headerRef} className="pointer-events-none absolute left-4 top-4 flex items-center gap-3 md:left-6 md:top-5">
+      <header ref={headerRef} className="pointer-events-none absolute left-4 top-4 flex items-center gap-3 wide:left-6 wide:top-5">
         <img className="size-9" src="/mark.svg" alt="" />
-        {/* The mark alone at a phone's width, where the search box needs the
-            rest of the line: the name is still read out, and the count of
-            opened stars is at the head of the menu sheet. */}
-        <div className="max-md:sr-only">
+        {/* The mark alone on a phone, where the search box needs the rest of
+            the line: the name is still read out, and the count of opened
+            stars is at the head of the menu sheet. */}
+        <div className="compact:sr-only">
           <h1 className="m-0 text-lg font-semibold tracking-wide text-text">lyrid</h1>
           <p className="m-0 text-xs text-dim">{t('app.tagline')}</p>
           {progress && <div className="mt-0.5">{progress}</div>}
         </div>
+        {/* On a phone on its side the button stands beside the mark: the
+            column under it is the player's, and a video 200 px tall leaves
+            no corner below it for a button on a window 390 px tall. */}
+        {state && short && menuButton}
       </header>
 
       <Search onPick={goTo} onDossier={openDossier} />
 
-      {/* The right-hand column under the search box: the card, the route and
-          the compass. One column with a ceiling, for the reason the left stack
-          has one -- pieces that grow must push each other rather than land on
-          each other -- and the card is the piece that yields, scrolling inside
-          itself.
+      {/* The column of what is playing and what is marked: the card, the
+          route, the compass and the player. One column with a ceiling, for
+          the reason the left stack has one -- pieces that grow must push each
+          other rather than land on each other -- and the card is the piece
+          that yields, scrolling inside itself.
 
-          At a phone's width it is the same column, across the window and
+          On a phone held upright it is the same column, across the window and
           hanging from the search box instead of standing on the bottom edge:
-          the player first, then what is marked and the route. The same
-          elements moved by classes rather than a second arrangement, so a
-          phone turned on its side does not get a new player -- which would
-          start its song again. */}
+          the player first, then what is marked and the route. On a phone on
+          its side it hangs down the left from under the mark, the player
+          first again, with what the expedition asks next under what is
+          marked. The same elements moved by classes rather than a second
+          arrangement, so a phone turned over does not get a new player --
+          which would start its song again. */}
       <div
         ref={columnRef}
-        className="pointer-events-none absolute inset-x-4 top-15 flex flex-col items-end gap-2 md:inset-x-auto md:bottom-4 md:right-6 md:top-20 md:justify-end [&>*]:pointer-events-auto"
+        className="pointer-events-none absolute inset-x-4 top-15 flex flex-col items-end gap-2 short:right-auto short:bottom-4 short:w-(--side) short:items-start wide:inset-x-auto wide:bottom-4 wide:right-6 wide:top-20 wide:justify-end [&>*]:pointer-events-auto"
       >
-        {picked && !narrow && card(picked, false)}
-        {gathering && (
-          <GatheringPanel
-            className="shrink-0"
-            name={gathering.name}
-            size={gathering.points.length}
-            onBack={gathering.back ? () => gathering.back && openDossier(gathering.back) : null}
-            onClear={() => setGathering(null)}
-          />
-        )}
-        {shownStops.length > 0 && (
-          <RoutePanel
-            className="shrink-0"
-            stops={shownStops}
-            at={routeAt}
-            onGo={goToStop}
-            onRemove={index => {
-              setRoute(current => removeStop(current, index))
-              setRouteAt(null)
-            }}
-            onClear={() => {
-              setRoute([])
-              setRouteAt(null)
-            }}
-          />
-        )}
-        {!narrow && shipPanel}
+        {picked && !compact && card(picked, false)}
+        {/* What is marked and what is asked: a box of its own only on a short
+            window, where it is what scrolls once the player has taken its
+            height -- the player above it stays in view, as YouTube asks.
+            Elsewhere it has no box, and its pieces are the column's. */}
+        <div className="contents short:flex short:min-h-0 short:max-w-full short:flex-col short:items-start short:gap-2 short:overflow-y-auto short:overscroll-contain">
+          {gathering && (
+            <GatheringPanel
+              className="shrink-0"
+              name={gathering.name}
+              size={gathering.points.length}
+              onBack={gathering.back ? () => gathering.back && openDossier(gathering.back) : null}
+              onClear={() => setGathering(null)}
+            />
+          )}
+          {shownStops.length > 0 && (
+            <RoutePanel
+              className="shrink-0"
+              stops={shownStops}
+              at={routeAt}
+              onGo={goToStop}
+              onRemove={index => {
+                setRoute(current => removeStop(current, index))
+                setRouteAt(null)
+              }}
+              onClear={() => {
+                setRoute([])
+                setRouteAt(null)
+              }}
+            />
+          )}
+          {short && prompts}
+        </div>
+        {!compact && shipPanel}
         {/* The compass and the player side by side on a wide screen, where
             stacking them would leave the card a sliver; one above the other
             where the width is not there. The row hands pointer events back
             to its children only, so the gap above the shorter one is sky. */}
         <div
           ref={dockRef}
-          className="pointer-events-none! flex shrink-0 flex-col items-end gap-2 max-md:order-first max-md:w-full lg:flex-row lg:items-end [&>*]:pointer-events-auto"
+          className="pointer-events-none! flex shrink-0 flex-col items-end gap-2 compact:order-first compact:w-full lg:wide:flex-row lg:wide:items-end [&>*]:pointer-events-auto"
         >
-          {!narrow && compass}
+          {!compact && compass}
           <Player
             listening={listening}
             here={dark ? null : (region?.radio ?? null)}
@@ -1389,7 +1436,7 @@ export function App() {
         </Suspense>
       )}
 
-      {state && !narrow && (
+      {state && !compact && (
         // One stack in the bottom-left, so nothing can land on top of
         // anything else as the pieces grow -- the defect v0.9.1 fixed, and
         // the reason the account panel joins the stack rather than claiming
@@ -1425,21 +1472,18 @@ export function App() {
       {state && narrow && (
         <div ref={leftRef} className="pointer-events-none absolute bottom-4 left-4 flex flex-col items-start gap-2 [&>*]:pointer-events-auto">
           {prompts}
-          <Button className="glass" aria-expanded={tools} onClick={() => setTools(open => !open)}>
-            <span aria-hidden="true">☰</span>
-            {t('narrow.menu')}
-          </Button>
+          {menuButton}
         </div>
       )}
 
-      {narrow && (
+      {layout !== 'wide' && (
         <>
           {/* The card in a sheet. It shows the last star picked while it
               slides away, rather than emptying the moment it is closed. */}
-          <Sheet open={picked !== null} onClose={() => setPicked(null)} label={t('narrow.card')} maxHeight={sheetHeight(room.height, room.ceiling)}>
+          <Sheet open={picked !== null} onClose={() => setPicked(null)} label={t('narrow.card')} place={sheetPlace(layout, room)}>
             {shownCard && card(shownCard, true)}
           </Sheet>
-          <Sheet open={tools && picked === null} onClose={() => setTools(false)} label={t('narrow.menu')} maxHeight={sheetHeight(room.height, room.ceiling)}>
+          <Sheet open={tools && picked === null} onClose={() => setTools(false)} label={t('narrow.menu')} place={sheetPlace(layout, room)}>
             <div className="flex shrink-0 items-center gap-3 px-4 pt-1">
               <h2 className="m-0 text-sm font-semibold text-text">{t('narrow.menu')}</h2>
               <div className="min-w-0 flex-1">{progress}</div>

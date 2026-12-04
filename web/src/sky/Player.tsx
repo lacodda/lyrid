@@ -43,9 +43,10 @@ export function Player(props: Props) {
   const { t } = useTranslation()
   const { listening, here, note, tuning, onRadio, onSignal, onStop, className } = props
 
-  // The window's width on a phone, where it sits under the search box and the
-  // sheets stop short of it (ADR 0031).
-  const panel = cn(panelVariants(), 'glass flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-2 p-3 max-md:w-full max-md:p-2', className)
+  // The width of the column it heads on a phone: across the window under the
+  // search box when it is upright (ADR 0031), down the left under the mark
+  // when it is on its side (ADR 0033). The sheets stop short of it either way.
+  const panel = cn(panelVariants(), 'glass flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-2 p-3 compact:w-full compact:p-2', className)
 
   if (!listening) {
     return (
@@ -53,7 +54,7 @@ export function Player(props: Props) {
         {/* Idle, it is two buttons that say what they are, and on a phone the
             heading over them would cost the sky a line for nothing: read out,
             not drawn. */}
-        <SectionLabel id="listen-heading" className="text-dim max-md:sr-only">
+        <SectionLabel id="listen-heading" className="text-dim compact:sr-only">
           {t('listen.heading')}
         </SectionLabel>
         <div className="flex flex-wrap gap-1.5">

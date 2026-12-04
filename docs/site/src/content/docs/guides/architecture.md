@@ -101,6 +101,7 @@ next to the code it constrains:
 - [0030 · Refusals carry a code](https://github.com/lacodda/lyrid/blob/main/docs/adr/0030-refusals-carry-a-code.md)
 - [0031 · Sheets on a narrow screen](https://github.com/lacodda/lyrid/blob/main/docs/adr/0031-sheets-on-a-narrow-screen.md)
 - [0032 · The ship: routes, fuel read from what is new, and the blind jump](https://github.com/lacodda/lyrid/blob/main/docs/adr/0032-the-ship-and-its-fuel.md)
+- [0033 · A phone on its side](https://github.com/lacodda/lyrid/blob/main/docs/adr/0033-a-phone-on-its-side.md)
 
 ## Releases
 

@@ -56,6 +56,48 @@
 }
 
 /*
+ * The three arrangements of the sky's chrome (ADR 0031, ADR 0033): `wide`, two
+ * columns over the sky; `narrow`, a phone held upright, sheets from the bottom
+ * edge; `short`, a phone on its side, sheets from the right edge. `compact` is
+ * either of the last two, where the card and the tools live in sheets.
+ *
+ * The narrow and short queries are written out again in `sky/layout.ts`, which
+ * decides which pieces are rendered, and `layout.test.ts` holds the two copies
+ * to each other: a class and the code behind it must change at the same pixel.
+ * The four never overlap, so no variant has to win over another.
+ */
+@custom-variant narrow {
+  @media (width < 40rem), (width < 48rem) and (height >= 30rem) {
+    @slot;
+  }
+}
+@custom-variant short {
+  @media (width >= 40rem) and (height < 30rem) {
+    @slot;
+  }
+}
+@custom-variant compact {
+  @media (width < 48rem), (height < 30rem) {
+    @slot;
+  }
+}
+@custom-variant wide {
+  @media (width >= 48rem) and (height >= 30rem) {
+    @slot;
+  }
+}
+
+/*
+ * The width of a column on a short window: the search box and the sheet under
+ * it on the right, the player and what is marked on the left. A column's
+ * width where there is room for two, and half the window less the gutters
+ * where there is not, so the two never meet.
+ */
+:root {
+  --side: min(22rem, calc(50vw - 1.5rem));
+}
+
+/*
  * Chrome that floats: one utility, so the three pieces that do it cannot
  * drift apart. The blur is what makes stars behind a panel read as depth
  * rather than as noise through a hole.

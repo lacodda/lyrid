@@ -4,7 +4,7 @@ Date: 2026-11-25
 
 ## Status
 
-Accepted.
+Accepted. A phone on its side, which this left out, is arranged by ADR 0033.
 
 ## Context
 
@@ -31,7 +31,8 @@ Two things constrain any arrangement:
 ## Decision
 
 Below Tailwind's `md` (48 rem) the same pieces are arranged another way.
-`web/src/sky/narrow.ts` holds the boundary and the arithmetic.
+`web/src/sky/narrow.ts` (since ADR 0033, `layout.ts`) holds the boundary and
+the arithmetic.
 
 **The card is a bottom sheet, and so is the left column.** The card rises from
 the bottom edge when a star is picked. Everything the left column held, with

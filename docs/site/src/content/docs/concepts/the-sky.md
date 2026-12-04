@@ -76,8 +76,20 @@ fingers zoom, a tap picks a star.
   halo, sharing. It is a sheet too, so the sky is still in view while you move
   the time machine.
 
+Turn the phone on its side and the same pieces stand side by side instead of
+one above the other:
+
+- **The player is on the left**, under the mark, with the route and what the
+  expedition asks next under it. While a video plays, what is under it scrolls.
+- **The card and Menu come in from the right**, under the search box. Menu is
+  the button beside the mark. Swipe a sheet right, or press its close button,
+  to put it away; a star you tap lands between the two.
+
+Turning the phone keeps what is playing: the song carries on.
+
 Why it is arranged this way:
-[ADR 0031](https://github.com/lacodda/lyrid/blob/main/docs/adr/0031-sheets-on-a-narrow-screen.md).
+[ADR 0031](https://github.com/lacodda/lyrid/blob/main/docs/adr/0031-sheets-on-a-narrow-screen.md)
+and [ADR 0033](https://github.com/lacodda/lyrid/blob/main/docs/adr/0033-a-phone-on-its-side.md).
 
 ## The fog is yours
 

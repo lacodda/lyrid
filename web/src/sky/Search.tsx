@@ -64,12 +64,15 @@ export function Search({ onPick, onDossier }: Props) {
   const any = found.stars.length + found.labels.length + found.scenes.length > 0
   const count = (artists: number) => t('search.stars', { count: artists, number: artists.toLocaleString(resolved) })
 
-  // Above the column under it: the card opens there and, coming later in the
-  // page, would otherwise paint over the results it is asked to replace.
+  // Above the column under it, and above the sheets: the card opens there and,
+  // coming later in the page, would otherwise paint over the results it is
+  // asked to replace. On a phone on its side the card's sheet hangs right
+  // under the box, where the results drop down.
   return (
-    // Beside the mark on a phone, from it to the edge; a column's width in the
+    // Beside the mark on a phone held upright, from it to the edge; the width
+    // of the column under it on one on its side; a column's width in the
     // corner where there is room for a corner.
-    <div className="absolute left-16 right-4 top-4 z-10 md:left-auto md:right-6 md:top-5 md:w-[min(22rem,calc(100vw-3rem))]">
+    <div className="absolute left-16 right-4 top-4 [z-index:calc(var(--z-floating)+1)] short:left-auto short:w-(--side) wide:left-auto wide:right-6 wide:top-5 wide:w-[min(22rem,calc(100vw-3rem))]">
       <SearchField
         className="glass"
         value={term}
