@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { SkyFailure, failureKey, skyFailureOf, type SkyFailureCode } from './failure'
 import { advance } from './flight'
 import { pickInFog, placeOpenNames, type Fog } from './fog'
 import { layerFor, placeLabels, type Label } from './labels'
@@ -112,21 +113,10 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
   // the same frame, for a few dozen names.
   const namesRef = useRef<HTMLCanvasElement>(null)
 
-  // `t` in a ref, not in the effect's dependencies. The effect below builds the
-  // WebGL context and starts the render loop; restarting it because the
-  // interface language changed would tear the canvas down and rebuild it, which
-  // is a black flash and a lost camera for a word nobody is reading at that
-  // moment. What the effect needs `t` for is the two failure messages, and
-  // those are written when they happen, in whatever language is showing then.
-  //
-  // Kept current in an effect rather than assigned while rendering: a ref
-  // written during render is read by the render that wrote it, which is the one
-  // ordering React does not promise.
-  const translate = useRef(t)
-  useEffect(() => {
-    translate.current = t
-  }, [t])
-  const [error, setError] = useState<string | null>(null)
+  // Why the sky could not be shown, as a code: the words are looked up while
+  // rendering, so a failure already on screen follows the language picker,
+  // and the effect that builds the canvas needs no `t` at all.
+  const [error, setError] = useState<SkyFailureCode | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Mutable per-frame state, deliberately outside React.
@@ -218,17 +208,23 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
     if (!canvas) return
     const abort = new AbortController()
 
+    // The reader is told the code in their language; the detail -- a shader's
+    // log, the address that failed -- goes to the console, for whoever runs
+    // the stand.
+    const fail = (cause: unknown) => {
+      const failure = skyFailureOf(cause)
+      console.error(`lyrid: the sky could not be shown (${failure.code}): ${failure.message}`)
+      setError(failure.code)
+      setLoading(false)
+    }
+
     let renderer: SkyRenderer
     try {
       renderer = new SkyRenderer(canvas)
     } catch (cause) {
       // Reported after the effect rather than during it: a browser without
       // WebGL2 is a state to show, not a render to cascade.
-      const message = cause instanceof Error ? cause.message : translate.current('sky.rendererFailed')
-      queueMicrotask(() => {
-        setError(message)
-        setLoading(false)
-      })
+      queueMicrotask(() => fail(cause))
       return
     }
 
@@ -269,7 +265,12 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
           scale: canvas.width / (sky.max_x - sky.min_x),
         }
 
-        const level0 = await fetchLevel(sky, 0, '/tiles', abort.signal)
+        // A tile that is missing or not a tile reads as no stars; what throws
+        // here is the connection, dropped between the manifest and the tiles.
+        const level0 = await fetchLevel(sky, 0, '/tiles', abort.signal).catch((cause: unknown) => {
+          if (abort.signal.aborted) throw cause
+          throw new SkyFailure('unreachable', `the tiles of level 0 could not be fetched: ${String(cause)}`)
+        })
         levels.current.set(0, level0)
         setLoading(false)
         onOverviewRef.current?.({ sky, stars: level0.stars })
@@ -382,8 +383,7 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
         )
       } catch (cause) {
         if (abort.signal.aborted) return
-        setError(cause instanceof Error ? cause.message : translate.current('sky.failed'))
-        setLoading(false)
+        fail(cause)
       }
     }
     void start()
@@ -520,7 +520,7 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
       )}
       {error && (
         <p role="alert" className="pointer-events-none absolute inset-0 mx-auto grid max-w-lg place-content-center px-8 text-center text-warn">
-          {error}
+          {t(failureKey(error))}
         </p>
       )}
     </div>

@@ -11,8 +11,14 @@
   "sky": {
     "label": "The canonical sky: artists as stars, laid out by who is listened to alongside whom. The list of nearest stars beside it is the way through this by keyboard.",
     "loading": "reading the sky…",
-    "failed": "the sky could not be loaded",
-    "rendererFailed": "the renderer could not start",
+    "failure": {
+      "no-webgl2": "This browser cannot draw the sky: it has no WebGL 2, or it is turned off. A current Chrome, Firefox, Safari or Edge with hardware acceleration on can.",
+      "graphics": "The graphics card would not draw the sky. Reloading the page may help; if it does not, this device cannot show it.",
+      "not-built": "The sky has not been built on this server yet. Come back a little later.",
+      "unreadable": "The sky on this server could not be read. Reload the page to try again.",
+      "unreachable": "The sky could not be reached. Check the connection and reload the page.",
+      "unknown": "The sky could not be shown. Reload the page to try again."
+    },
     "nearby": {
       "heading": "Nearest stars",
       "hint": "The sky is drawn on a canvas. These are the stars nearest the middle of the view, as a list that can be read and reached by keyboard.",

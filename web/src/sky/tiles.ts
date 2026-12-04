@@ -6,6 +6,7 @@
  * Nothing here parses — a tile becomes a typed-array view and goes to the GPU.
  */
 
+import { SkyFailure } from './failure'
 import type { Star } from './renderer'
 
 const HEADER = 16
@@ -52,11 +53,38 @@ export interface Tile {
   stars: Star[]
 }
 
+/**
+ * Reads the manifest: the sky's extent and how deep its pyramid goes.
+ *
+ * Every way it can fail is a `SkyFailure` with the code the reader is told
+ * and the detail the console is: a 404 is a stand whose sky was never cut, a
+ * 5xx or no answer at all is a stand out of reach, and anything else -- a
+ * proxy's page, a manifest of another shape -- is a sky that cannot be read.
+ * An abort is passed on as it came, since nobody is waiting for its message.
+ */
 export async function fetchSky(root = '/tiles', signal?: AbortSignal): Promise<Sky> {
-  const response = await fetch(`${root}/sky.json`, { signal })
-  if (!response.ok) throw new Error('the sky has not been built yet: run `lyrid layout --tiles`')
-  const body: unknown = await response.json()
-  if (!isSky(body)) throw new Error('unexpected sky.json payload')
+  const address = `${root}/sky.json`
+  let response: Response
+  try {
+    response = await fetch(address, { signal })
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new SkyFailure('unreachable', `GET ${address} failed: ${String(cause)}`)
+  }
+  if (response.status === 404) {
+    throw new SkyFailure('not-built', `GET ${address} answered 404: the sky has not been built yet, run \`lyrid layout --tiles\``)
+  }
+  if (!response.ok) {
+    throw new SkyFailure(response.status >= 500 ? 'unreachable' : 'unreadable', `GET ${address} answered ${String(response.status)}`)
+  }
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch (cause) {
+    if (signal?.aborted) throw cause
+    throw new SkyFailure('unreadable', `GET ${address} is not JSON: ${String(cause)}`)
+  }
+  if (!isSky(body)) throw new SkyFailure('unreadable', `GET ${address} is not a sky manifest`)
   return body
 }
 

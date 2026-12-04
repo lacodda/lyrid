@@ -9,6 +9,7 @@
  */
 
 import { ERAS, ERA_COLOURS, FLARE, FLARE_YEARS, UNDATED_WEIGHT, boundariesUniform, paletteUniform } from './decades'
+import { SkyFailure } from './failure'
 import { STRIDE } from './tiles'
 
 /** A star as a tile stores it, and as the GPU receives it. */
@@ -556,13 +557,13 @@ void main() {
 
 function compile(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type)
-  if (!shader) throw new Error('could not create a shader')
+  if (!shader) throw new SkyFailure('graphics', 'could not create a shader')
   gl.shaderSource(shader, source)
   gl.compileShader(shader)
   if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
     const log = gl.getShaderInfoLog(shader)
     gl.deleteShader(shader)
-    throw new Error(log ?? 'shader failed to compile')
+    throw new SkyFailure('graphics', log ?? 'shader failed to compile')
   }
   return shader
 }
@@ -627,22 +628,22 @@ export class SkyRenderer {
     // `alpha: false` lets the compositor skip a blend with the page, and
     // antialiasing buys nothing for round glows.
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false })
-    if (!gl) throw new Error('WebGL2 is not available')
+    if (!gl) throw new SkyFailure('no-webgl2', 'WebGL2 is not available')
     this.gl = gl
 
     const program = gl.createProgram()
-    if (!program) throw new Error('could not create a program')
+    if (!program) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX))
     gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT))
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) ?? 'program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(program) ?? 'program failed to link')
     }
     this.program = program
     gl.useProgram(program)
 
     const buffer = gl.createBuffer()
-    if (!buffer) throw new Error('could not create a buffer')
+    if (!buffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.buffer = buffer
 
     // Interleaved (x, y, brightness, year), which is what `upload` packs.
@@ -664,7 +665,7 @@ export class SkyRenderer {
     }
 
     const mineBuffer = gl.createBuffer()
-    if (!mineBuffer) throw new Error('could not create a buffer')
+    if (!mineBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.mineBuffer = mineBuffer
     this.mineVao = gl.createVertexArray()
     gl.bindVertexArray(this.mineVao)
@@ -697,7 +698,7 @@ export class SkyRenderer {
     // Something valid from the first frame: a sampler with no texture behind it
     // is a warning per draw, even in a branch that is never taken.
     const coverage = gl.createTexture()
-    if (!coverage) throw new Error('could not create a texture')
+    if (!coverage) throw new SkyFailure('graphics', 'could not create a texture')
     this.coverage = coverage
     gl.bindTexture(gl.TEXTURE_2D, coverage)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
@@ -708,12 +709,12 @@ export class SkyRenderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1))
 
     const halo = gl.createProgram()
-    if (!halo) throw new Error('could not create a program')
+    if (!halo) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(halo, compile(gl, gl.VERTEX_SHADER, HALO_VERTEX))
     gl.attachShader(halo, compile(gl, gl.FRAGMENT_SHADER, HALO_FRAGMENT))
     gl.linkProgram(halo)
     if (!gl.getProgramParameter(halo, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(halo) ?? 'the halo program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(halo) ?? 'the halo program failed to link')
     }
     this.halo = halo
     this.haloUniforms = {
@@ -729,12 +730,12 @@ export class SkyRenderer {
     this.emptyVao = gl.createVertexArray()
 
     const route = gl.createProgram()
-    if (!route) throw new Error('could not create a program')
+    if (!route) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(route, compile(gl, gl.VERTEX_SHADER, ROUTE_VERTEX))
     gl.attachShader(route, compile(gl, gl.FRAGMENT_SHADER, ROUTE_FRAGMENT))
     gl.linkProgram(route)
     if (!gl.getProgramParameter(route, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(route) ?? 'the route program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(route) ?? 'the route program failed to link')
     }
     this.route = route
     this.routeUniforms = {
@@ -744,7 +745,7 @@ export class SkyRenderer {
       colour: gl.getUniformLocation(route, 'u_colour'),
     }
     const routeBuffer = gl.createBuffer()
-    if (!routeBuffer) throw new Error('could not create a buffer')
+    if (!routeBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.routeBuffer = routeBuffer
     this.routeVao = gl.createVertexArray()
     gl.bindVertexArray(this.routeVao)
@@ -754,12 +755,12 @@ export class SkyRenderer {
     gl.vertexAttribPointer(point, 2, gl.FLOAT, false, 8, 0)
 
     const gather = gl.createProgram()
-    if (!gather) throw new Error('could not create a program')
+    if (!gather) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(gather, compile(gl, gl.VERTEX_SHADER, GATHER_VERTEX))
     gl.attachShader(gather, compile(gl, gl.FRAGMENT_SHADER, GATHER_FRAGMENT))
     gl.linkProgram(gather)
     if (!gl.getProgramParameter(gather, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(gather) ?? 'the gathering program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(gather) ?? 'the gathering program failed to link')
     }
     this.gather = gather
     this.gatherUniforms = {
@@ -770,7 +771,7 @@ export class SkyRenderer {
       size: gl.getUniformLocation(gather, 'u_size'),
     }
     const gatherBuffer = gl.createBuffer()
-    if (!gatherBuffer) throw new Error('could not create a buffer')
+    if (!gatherBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.gatherBuffer = gatherBuffer
     this.gatherVao = gl.createVertexArray()
     gl.bindVertexArray(this.gatherVao)
@@ -782,7 +783,7 @@ export class SkyRenderer {
     // The rings at the ends of the ship's routes: the gathering's program over
     // a buffer of their own.
     const routeEndBuffer = gl.createBuffer()
-    if (!routeEndBuffer) throw new Error('could not create a buffer')
+    if (!routeEndBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.routeEndBuffer = routeEndBuffer
     this.routeEndVao = gl.createVertexArray()
     gl.bindVertexArray(this.routeEndVao)
@@ -791,12 +792,12 @@ export class SkyRenderer {
     gl.vertexAttribPointer(gathered, 2, gl.FLOAT, false, 8, 0)
 
     const hyper = gl.createProgram()
-    if (!hyper) throw new Error('could not create a program')
+    if (!hyper) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(hyper, compile(gl, gl.VERTEX_SHADER, HYPER_VERTEX))
     gl.attachShader(hyper, compile(gl, gl.FRAGMENT_SHADER, HYPER_FRAGMENT))
     gl.linkProgram(hyper)
     if (!gl.getProgramParameter(hyper, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(hyper) ?? 'the routes program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(hyper) ?? 'the routes program failed to link')
     }
     this.hyper = hyper
     this.hyperUniforms = {
@@ -806,7 +807,7 @@ export class SkyRenderer {
       colour: gl.getUniformLocation(hyper, 'u_colour'),
     }
     const hyperBuffer = gl.createBuffer()
-    if (!hyperBuffer) throw new Error('could not create a buffer')
+    if (!hyperBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.hyperBuffer = hyperBuffer
     this.hyperVao = gl.createVertexArray()
     gl.bindVertexArray(this.hyperVao)
@@ -820,12 +821,12 @@ export class SkyRenderer {
     gl.vertexAttribPointer(along, 1, gl.FLOAT, false, 12, 8)
 
     const ship = gl.createProgram()
-    if (!ship) throw new Error('could not create a program')
+    if (!ship) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(ship, compile(gl, gl.VERTEX_SHADER, SHIP_VERTEX))
     gl.attachShader(ship, compile(gl, gl.FRAGMENT_SHADER, SHIP_FRAGMENT))
     gl.linkProgram(ship)
     if (!gl.getProgramParameter(ship, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(ship) ?? 'the ship program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(ship) ?? 'the ship program failed to link')
     }
     this.ship = ship
     this.shipUniforms = {
@@ -839,12 +840,12 @@ export class SkyRenderer {
     }
 
     const echo = gl.createProgram()
-    if (!echo) throw new Error('could not create a program')
+    if (!echo) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(echo, compile(gl, gl.VERTEX_SHADER, ECHO_VERTEX))
     gl.attachShader(echo, compile(gl, gl.FRAGMENT_SHADER, ECHO_FRAGMENT))
     gl.linkProgram(echo)
     if (!gl.getProgramParameter(echo, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(echo) ?? 'the echo program failed to link')
+      throw new SkyFailure('graphics', gl.getProgramInfoLog(echo) ?? 'the echo program failed to link')
     }
     this.echo = echo
     this.echoUniforms = {
@@ -856,7 +857,7 @@ export class SkyRenderer {
       colour: gl.getUniformLocation(echo, 'u_colour'),
     }
     const echoBuffer = gl.createBuffer()
-    if (!echoBuffer) throw new Error('could not create a buffer')
+    if (!echoBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
     this.echoBuffer = echoBuffer
     this.echoVao = gl.createVertexArray()
     gl.bindVertexArray(this.echoVao)

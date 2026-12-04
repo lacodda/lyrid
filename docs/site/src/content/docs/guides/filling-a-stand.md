@@ -4,7 +4,8 @@ description: Moving a slice of the canon and the tile pyramid onto a deployed st
 ---
 
 A freshly deployed stand answers `/health` and serves the SPA, and the SPA
-tells you honestly that the sky has not been built yet. Deploying ships code;
+tells you honestly that the sky has not been built yet (the browser's console
+names the command that builds it). Deploying ships code;
 the canon is data, and it arrives separately.
 
 ## Why the canon is not built on the stand

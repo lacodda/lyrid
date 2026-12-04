@@ -91,6 +91,11 @@ Why it is arranged this way:
 [ADR 0031](https://github.com/lacodda/lyrid/blob/main/docs/adr/0031-sheets-on-a-narrow-screen.md)
 and [ADR 0033](https://github.com/lacodda/lyrid/blob/main/docs/adr/0033-a-phone-on-its-side.md).
 
+If the sky cannot be drawn — a browser without WebGL 2, a stand whose sky has
+not been built — the page says so in your language, and the technical detail
+(a shader's log, the command that builds the sky) is in the browser's console:
+[ADR 0034](https://github.com/lacodda/lyrid/blob/main/docs/adr/0034-the-sky-says-why-it-failed.md).
+
 ## The fog is yours
 
 The only per-user layer of the map is the fog of war: what you have and have not heard. It is a small coverage texture worked out in your browser from the stars you have opened, sampled by the star shader, so the map itself stays the same for everyone and nothing about light is stored anywhere.
