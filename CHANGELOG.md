@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.28.0] - 2026-12-04
+
+### Bug Fixes
+- Move off the yanked pin-project-lite 0.2.18
+
+### Documentation
+- Say the sky is arranged for a phone on its side
+- Name what lengthens the reach, not the stage number it was planned for
+
+### Features
+- Arrange the sky for a phone on its side
+- Say the sky's own failures in the reader's language
+
 ## [0.27.0] - 2026-12-01
 
 ### Features
