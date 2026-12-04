@@ -46,7 +46,7 @@ pub const HOP: i16 = 1;
 /// the tank, so a jump is a decision and three in a row empty it.
 pub const BLIND: i16 = 4;
 /// How many routes a star has: its strongest neighbours on the sky shown. The
-/// drive's reach; an engine (v0.28) is what would lengthen it.
+/// drive's reach; an engine, bought with light, is what would lengthen it.
 pub const ROUTES: i64 = 8;
 
 /// Placed stars looked at in one draw of a blind jump's destination, and how
