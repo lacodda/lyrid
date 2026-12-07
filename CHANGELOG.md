@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.29.0] - 2026-12-07
+
+### Bug Fixes
+- Take serde_json 1.0.157 past RUSTSEC-2026-0649 and 0650
+
+### Features
+- Spend light and research, with contracts of the day
+
+### Refactoring
+- Keep the economy and the export within clippy's lints
+
 ## [0.28.0] - 2026-12-04
 
 ### Bug Fixes
