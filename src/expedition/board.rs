@@ -38,6 +38,10 @@ pub const REWARD: i16 = 10;
 /// station with something left to open.
 const LABELS_TRIED: i64 = 5;
 
+/// A contract today's board already holds: its slot, its kind, the star it is
+/// about, and the label or scene of a station.
+type Taken = (i16, String, Uuid, Option<i32>, Option<i32>);
+
 /// A contract to issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Offer {
@@ -64,12 +68,11 @@ pub async fn issue(conn: &mut PgConnection, user: i32, day: Date) -> sqlx::Resul
         return Ok(());
     };
     let slots = crate::economy::owned(conn, user).await?.contracts_per_day();
-    let taken: Vec<(i16, String, Uuid, Option<i32>, Option<i32>)> =
-        sqlx::query_as("SELECT slot, kind, star_mbid, label_id, scene_qid FROM contract WHERE user_id = $1 AND day = $2")
-            .bind(user)
-            .bind(day)
-            .fetch_all(&mut *conn)
-            .await?;
+    let taken: Vec<Taken> = sqlx::query_as("SELECT slot, kind, star_mbid, label_id, scene_qid FROM contract WHERE user_id = $1 AND day = $2")
+        .bind(user)
+        .bind(day)
+        .fetch_all(&mut *conn)
+        .await?;
     if taken.len() >= usize::try_from(slots).unwrap_or(0) {
         return Ok(());
     }

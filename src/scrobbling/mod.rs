@@ -419,7 +419,7 @@ async fn write_listens(
         .chain(known.iter().map(|row| row.0))
         .max()
         .unwrap_or(first);
-    let (priced, ever) = known_before(tx, claim.user_id, &artists, first, last).await?;
+    let (context, ever) = known_before(tx, claim.user_id, &artists, first, last).await?;
 
     // The stretch in the order it was heard: what the ledger holds, and the
     // new listens among it. Only a new listen heard while linked is paid.
@@ -447,7 +447,7 @@ async fn write_listens(
         }))
         .collect();
     timeline.sort_by_key(|entry| (entry.0, entry.1));
-    let prices = light::price(&timeline.iter().map(|entry| entry.2).collect::<Vec<_>>(), &priced);
+    let prices = light::price(&timeline.iter().map(|entry| entry.2).collect::<Vec<_>>(), &context);
 
     let mut paid: Vec<Option<light::Paid>> = vec![None; listens.len()];
     for (entry, price) in timeline.iter().zip(prices) {
