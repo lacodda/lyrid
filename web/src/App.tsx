@@ -15,18 +15,19 @@ import { EMPTY_SKY, buildFog, chartLabels, chartedAt, type PersonalSky } from '@
 import { bringOpenings, fetchPersonalSky, forget, openStar, remember as rememberStar, remembered as rememberedStars, type How } from '@/sky/openings'
 import { ModeChoice } from '@/ModeChoice'
 import { HomePortChoice } from '@/HomePortChoice'
-import { ContractPanel } from '@/sky/ContractPanel'
+import { ContractBoard } from '@/sky/ContractBoard'
 import { ShipPanel } from '@/sky/ShipPanel'
 import { fetchShip, hop, jumpBlind, nextRoute, shipPlace, type Route as ShipRoute, type Ship } from '@/ship'
 import {
   NO_EXPEDITION,
   asksForHome,
-  contractToShow,
+  contractsToShow,
   echoesOf,
   fetchExpedition,
   newlyFulfilled,
   type Expedition as ExpeditionState,
 } from '@/expedition'
+import { fetchEconomy, openInstruments, type Economy, type Item } from '@/economy'
 import { LanguagePicker } from '@/LanguagePicker'
 import { Button } from '@/components/ui/button'
 import { panelVariants } from '@/components/ui/panel'
@@ -63,6 +64,7 @@ import type { Place, Star } from '@/sky/renderer'
 // are fetched when they are, rather than weighing on every visit's first load.
 const Compare = lazy(() => import('@/sky/Compare').then(module => ({ default: module.Compare })))
 const Dossier = lazy(() => import('@/sky/Dossier').then(module => ({ default: module.Dossier })))
+const Upgrades = lazy(() => import('@/sky/Upgrades').then(module => ({ default: module.Upgrades })))
 
 /**
  * The sky fills the window; everything else floats over it.
@@ -671,9 +673,58 @@ export function App() {
   }, [ship])
   const shipOnSky = useMemo<ShipOnSky | null>(() => (shipLight ? { ...shipLight, arrival } : null), [shipLight, arrival])
 
+  // --------------------------------------------------------------- economy
+  // The light and research there is to spend, and what was bought with them
+  // (ADR 0035), kept with the account they belong to for the reason the sky
+  // is. Asked for once the ship exists, and again whenever either can have
+  // grown: a contract fulfilled, the ledger read again in the background.
+  const [heldEconomy, setHeldEconomy] = useState<{ user: number; economy: Economy } | null>(null)
+  const [upgrading, setUpgrading] = useState(false)
+  const refreshEconomy = useCallback(
+    (signal?: AbortSignal) => {
+      if (person === null) return
+      retrying(() => fetchEconomy(signal), signal).then(next => setHeldEconomy({ user: person, economy: next }), () => undefined)
+    },
+    [person]
+  )
+  useEffect(() => {
+    if (!launched) return
+    const abort = new AbortController()
+    refreshEconomy(abort.signal)
+    const timer = window.setInterval(() => refreshEconomy(abort.signal), 5 * 60_000)
+    return () => {
+      abort.abort()
+      window.clearInterval(timer)
+    }
+  }, [launched, refreshEconomy])
+  const economy = launched && heldEconomy?.user === person ? heldEconomy.economy : null
+  const open = useMemo(() => openInstruments(me?.mode, economy), [me?.mode, economy])
+  const openUpgrades = useMemo(() => (launched ? () => setUpgrading(true) : null), [launched])
+  // A purchase changes what the ship reaches and how many contracts the day's
+  // board holds, so both are asked for again.
+  const onBought = useCallback(
+    (next: Economy) => {
+      if (person !== null) setHeldEconomy({ user: person, economy: next })
+      refreshShip()
+      refreshExpedition()
+    },
+    [person, refreshShip, refreshExpedition]
+  )
+  const priceOf = useCallback((item: Item) => economy?.items.find(offer => offer.item === item)?.price ?? null, [economy])
+  // What the sky draws: a lens not bought is not drawn, whatever the switch
+  // was left at.
+  // A contract fulfilled here paid its research.
+  useEffect(() => {
+    if (fulfilledHere.size > 0) refreshEconomy()
+  }, [fulfilledHere, refreshEconomy])
+  const drawnInstruments = useMemo<InstrumentSettings>(
+    () => ({ lens: instruments.lens && open.eraLens, until: open.timeMachine ? instruments.until : null }),
+    [instruments, open]
+  )
+
   const personal = heldSky && heldSky.user === person ? heldSky.sky : EMPTY_SKY
   const skyLoaded = heldSky?.user === person
-  const contract = exploring ? contractToShow(expedition, fulfilledHere, putAway) : null
+  const contracts = exploring ? contractsToShow(expedition, fulfilledHere, putAway) : []
   const skyExtent = overview?.sky ?? null
   const fog = useMemo(
     () => (exploring && skyExtent ? buildFog(skyExtent, personal, shipLight) : null),
@@ -1125,6 +1176,8 @@ export function App() {
       shipNote={shipNote}
       onFly={hopTo}
       flying={flying}
+      scanner={open.scanner}
+      onUpgrades={openUpgrades}
     />
   )
 
@@ -1159,12 +1212,13 @@ export function App() {
       )}
       {/* The contract in hand: the expedition's way forward, above the list
           it points into. */}
-      {fog && contract && (
-        <ContractPanel
-          contract={contract}
-          echoes={echoesOf(personal, contract.star.id)}
+      {fog && contracts.length > 0 && (
+        <ContractBoard
+          contracts={contracts}
+          echoesOf={starId => echoesOf(personal, starId)}
           onGo={goTo}
-          onClose={() => setPutAway(current => new Set([...current, contract.id]))}
+          onDossier={openDossier}
+          onClose={id => setPutAway(current => new Set([...current, id]))}
         />
       )}
     </>
@@ -1184,6 +1238,8 @@ export function App() {
       onToShip={shipPlace(ship) && ship.star.id !== null ? showShip : null}
       onNextRoute={ship.routes.length > 0 ? showNextRoute : null}
       onJump={jump}
+      light={economy?.light.balance ?? null}
+      onUpgrades={openUpgrades}
     />
   )
 
@@ -1211,7 +1267,17 @@ export function App() {
           and the two share the squeeze by scrolling inside themselves instead
           of one of them vanishing and the column running off the top. In the
           sheet nothing needs to yield: the sheet scrolls. */}
-      <Instruments className={compact ? 'w-full shrink-0' : 'mb-auto min-h-0 overflow-y-auto'} value={instruments} onChange={setInstruments} />
+      <Instruments
+        className={compact ? 'w-full shrink-0' : 'mb-auto min-h-0 overflow-y-auto'}
+        value={drawnInstruments}
+        onChange={setInstruments}
+        locked={
+          exploring
+            ? { lens: open.eraLens ? false : priceOf('era_lens'), timeMachine: open.timeMachine ? false : priceOf('time_machine') }
+            : undefined
+        }
+        onUnlock={openUpgrades ?? undefined}
+      />
       {/* The small sky is dragged on, and a drag there is a flight across
           the sky, not the sheet being put away. */}
       {compact && compass && <div data-base-ui-swipe-ignore>{compass}</div>}
@@ -1275,7 +1341,7 @@ export function App() {
         initial={opened.view}
         marked={picked && { x: picked.x, y: picked.y, shape, colour }}
         onCapture={onCapture}
-        instruments={instruments}
+        instruments={drawnInstruments}
         route={routeLine}
         gathering={gatheringPoints}
         labels={labels}
@@ -1370,6 +1436,8 @@ export function App() {
             tuning={tuning}
             onRadio={startRadio}
             onSignal={tuneSignal}
+            antenna={open.antenna}
+            onUpgrades={openUpgrades}
             onStep={moveRadio}
             onEnded={onEnded}
             onBroken={onBroken}
@@ -1413,6 +1481,12 @@ export function App() {
               openById(id)
             }}
           />
+        </Suspense>
+      )}
+
+      {upgrading && economy && (
+        <Suspense fallback={null}>
+          <Upgrades economy={economy} onBought={onBought} onClose={() => setUpgrading(false)} />
         </Suspense>
       )}
 

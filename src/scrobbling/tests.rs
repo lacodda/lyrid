@@ -400,6 +400,95 @@ async fn each_listen_is_paid_once_however_often_it_is_read() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn listens_submitted_in_one_request_open_their_stars_and_pay_nothing() {
+    // Five listens ListenBrainz received at one moment -- a script, or a
+    // backlog sent at once -- beside one a player sent as it played.
+    let Some(pool) = database().await else { return };
+    let fake = Fake::default();
+    let client = listenbrainz(fake.clone()).await;
+    let mut tx = pool.begin().await.unwrap();
+
+    let user = linked(&mut tx, "Fixture", ago(600)).await;
+    caught_up(&mut tx, user).await;
+    sqlx::query("UPDATE listenbrainz_link SET read_through = now() - interval '9 hours' WHERE user_id = $1")
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let received = ago(1).unix_timestamp();
+    for hour in 1..=5 {
+        let mut batched = listen(ago(hour * 60), &[GUEST]);
+        batched["inserted_at"] = serde_json::json!(received);
+        fake.add("Fixture", batched);
+    }
+    fake.add("Fixture", listen(ago(400), &[STAR]));
+
+    let read = read_link(&mut tx, &client, user).await.unwrap();
+    assert_eq!(read.listens, 6);
+    assert_eq!(read.opened, 2, "a batch still opens what it names");
+    assert_eq!(read.light, 3 * i64::from(light::NEW_RATE), "only the listen sent as it played pays");
+    let paid: Vec<(Option<i32>, Option<i16>)> = sqlx::query_as("SELECT light, minutes FROM listen WHERE user_id = $1 ORDER BY listened_at")
+        .bind(user)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(paid[0], (Some(3 * light::NEW_RATE), Some(3)), "the minutes are kept beside the light");
+    assert!(paid[1..].iter().all(|row| *row == (None, None)), "{paid:?}");
+
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listen_is_paid_for_no_more_minutes_than_passed_before_the_next() {
+    // Three-minute listens a minute apart: each but the last played one minute
+    // before the next began, and the last is bounded by nothing yet.
+    let Some(pool) = database().await else { return };
+    let fake = Fake::default();
+    let client = listenbrainz(fake.clone()).await;
+    let mut tx = pool.begin().await.unwrap();
+
+    let user = linked(&mut tx, "Fixture", ago(600)).await;
+    for minute in [30, 29, 28] {
+        fake.add("Fixture", listen(ago(minute), &[STAR]));
+    }
+    let read = read_link(&mut tx, &client, user).await.unwrap();
+    assert_eq!(read.light, (1 + 1 + 3) * i64::from(light::NEW_RATE));
+
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_day_already_paid_in_full_pays_nothing_more() {
+    let Some(pool) = database().await else { return };
+    let fake = Fake::default();
+    let client = listenbrainz(fake.clone()).await;
+    let mut tx = pool.begin().await.unwrap();
+
+    let user = linked(&mut tx, "Fixture", ago(3 * 24 * 60)).await;
+    caught_up(&mut tx, user).await;
+    // The ledger already holds a day's worth of paid minutes on the day of
+    // the next listen.
+    let heard = ago(24 * 60);
+    sqlx::query(
+        "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, minutes, source)
+         VALUES ($1, date_trunc('day', $2::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC', $3, '{}', 900, $4, $4, 'listenbrainz')",
+    )
+    .bind(user)
+    .bind(heard)
+    .bind(fresh())
+    .bind(light::DAY_MINUTES)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    fake.add("Fixture", listen(heard, &[STAR]));
+
+    let read = read_link(&mut tx, &client, user).await.unwrap();
+    assert_eq!((read.listens, read.opened, read.light), (1, 1, 0));
+
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn listens_read_again_do_not_move_the_price_of_the_new_one_beside_them() {
     // Nine listens of a star, then a tenth: it is the tenth listen, so still
     // new. The window brings the nine back with it, and if they were priced
@@ -456,6 +545,7 @@ async fn an_unnamed_listen_waits_a_day_for_its_artist_and_is_then_counted_withou
         recording_msid: fresh(),
         artists: vec![],
         seconds: None,
+        inserted_at: None,
     };
     let fetched = Fetched {
         listens: vec![unnamed(60), unnamed(30 * 60)],
@@ -520,6 +610,7 @@ async fn a_read_for_a_link_replaced_meanwhile_writes_nothing() {
             recording_msid: fresh(),
             artists: vec![Uuid::parse_str(STAR).unwrap()],
             seconds: Some(200),
+            inserted_at: None,
         }],
         through: ago(0),
         stopped: None,
@@ -628,12 +719,15 @@ async fn the_ledger_refuses_a_listen_worth_nothing_and_a_listen_twice() {
     let mut tx = pool.begin().await.unwrap();
     let user = linked(&mut tx, "Fixture", ago(60)).await;
     let insert = |light: Option<i32>, msid: Uuid, at: OffsetDateTime, source: &'static str| {
-        sqlx::query("INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, source) VALUES ($1, $2, $3, '{}', NULL, $4, $5)")
-            .bind(user)
-            .bind(at)
-            .bind(msid)
-            .bind(light)
-            .bind(source)
+        sqlx::query(
+            "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, minutes, source)
+             VALUES ($1, $2, $3, '{}', NULL, $4, CASE WHEN $4::int IS NULL THEN NULL ELSE 3 END, $5)",
+        )
+        .bind(user)
+        .bind(at)
+        .bind(msid)
+        .bind(light)
+        .bind(source)
     };
 
     let mut savepoint = tx.begin().await.unwrap();

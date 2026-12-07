@@ -58,6 +58,13 @@ interface Props {
   /** A flight is on its way, so no other can be asked for. */
   flying: boolean
   /**
+   * Whether the star's sound can be read: in the exploration mode, once the
+   * ship carries a scanner (ADR 0035); everywhere else, always.
+   */
+  scanner: boolean
+  /** Opens the ship's upgrades, where the scanner is bought; `null` without a ship. */
+  onUpgrades: (() => void) | null
+  /**
    * Whether the card is the content of a sheet rather than a panel of its
    * own: on a narrow screen the sheet is the surface, and a panel inside it
    * would be a frame in a frame.
@@ -78,7 +85,7 @@ interface Props {
  * of three million have no encyclopaedia article and no influence links, so an
  * empty section is the normal case, not a failure to render.
  */
-export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, pinned, onPin, onCompare, onListen, onFollow, onRadio, onDossier, sounding, listener, fog, ship, shipNote, onFly, flying, sheet = false }: Props) {
+export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, pinned, onPin, onCompare, onListen, onFollow, onRadio, onDossier, sounding, listener, fog, ship, shipNote, onFly, flying, scanner, onUpgrades, sheet = false }: Props) {
   const { t } = useTranslation()
   const { resolved } = useLanguage()
   const [artist, setArtist] = useState<Artist | null>(null)
@@ -201,7 +208,21 @@ export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, p
             </ul>
           )}
 
-          {artist.spectrum && <Spectrum spectrum={artist.spectrum} />}
+          {artist.spectrum &&
+            (scanner ? (
+              <Spectrum spectrum={artist.spectrum} />
+            ) : (
+              // The spectrum is there and the ship cannot read it yet: said,
+              // rather than left out, so the scanner is something to want.
+              <div className="flex items-center justify-between gap-2">
+                <p className="m-0 text-2xs leading-relaxed text-dim">{t('card.scannerNeeded')}</p>
+                {onUpgrades && (
+                  <Button size="sm" variant="soft" className="shrink-0" onClick={onUpgrades}>
+                    {t('instruments.unlock')}
+                  </Button>
+                )}
+              </div>
+            ))}
 
           <Labels labels={artist.labels} onOpen={id => onDossier({ kind: 'label', id })} />
 

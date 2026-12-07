@@ -26,6 +26,10 @@ interface Props {
   /** Shows the next of its routes, and that star's card. */
   onNextRoute: (() => void) | null
   onJump: () => void
+  /** The light there is to spend, once the economy has answered. */
+  light: number | null
+  /** Opens the ship's upgrades. */
+  onUpgrades: (() => void) | null
   className?: string
 }
 
@@ -38,13 +42,17 @@ interface Props {
  * lines for that reason: the name of the star it stands at is the way to it,
  * and how fuel is earned is said only while the tank is not full.
  *
+ * What the ship carries is bought with light, which the panel shows beside the
+ * way to the upgrades: the drive's reach is the engine's, and the light is
+ * what listening gathered and nothing has spent yet (ADR 0035).
+ *
  * A hop is made from the card of the star it goes to, because that is where a
  * person decides whether a star is worth the fuel; the panel shows the way to
  * those cards. A blind jump has no card to be made from, so it is made here,
  * and asked about first: it costs a third of the tank and may come to nothing.
  */
-export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, className }: Props) {
-  const { t } = useTranslation()
+export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, light, onUpgrades, className }: Props) {
+  const { t, i18n } = useTranslation()
   const [asking, setAsking] = useState(false)
   const where = ship.star.name ? t('ship.at', { name: ship.star.name }) : t('ship.atUnknown')
 
@@ -82,12 +90,21 @@ export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, cla
         ))}
       </div>
       {ship.fuel < ship.tank && <p className="m-0 text-2xs text-dim">{t('ship.refuel')}</p>}
+      <p className="m-0 flex flex-wrap gap-x-2 text-2xs text-dim">
+        {light !== null && <span className="text-light">{t('ship.light', { number: light.toLocaleString(i18n.resolvedLanguage ?? 'en') })}</span>}
+        <span>{t('ship.reach', { count: ship.reach })}</span>
+      </p>
       {ship.routes.length === 0 && <p className="m-0 text-2xs leading-relaxed text-dim">{t('ship.noRoutes')}</p>}
 
       <div className="flex flex-wrap gap-1.5">
         {onNextRoute && (
           <Button size="sm" variant="primary" disabled={busy} onClick={onNextRoute}>
             {t('ship.nextRoute')}
+          </Button>
+        )}
+        {onUpgrades && (
+          <Button size="sm" onClick={onUpgrades}>
+            {t('ship.upgrades')}
           </Button>
         )}
         <Button

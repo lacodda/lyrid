@@ -57,6 +57,10 @@ minimap shows where it is, and you find out who it is by going there — press
 It is the same signal for everyone on the same day, so it can be talked about,
 and it turns over at your own midnight.
 
+In the [exploration mode](/lyrid/concepts/two-modes/) the signal is picked up by
+the ship's antenna, bought with light - [the economy](/lyrid/concepts/the-economy/).
+Until the ship carries one, the button says so and leads to the upgrades.
+
 ## When a channel will not play
 
 About a third of the channels in the canon do not play in an embedded player,

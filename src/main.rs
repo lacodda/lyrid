@@ -4,6 +4,7 @@ mod app;
 mod auth;
 mod canon;
 mod config;
+mod economy;
 mod expedition;
 mod feed;
 mod fog;

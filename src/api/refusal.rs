@@ -171,6 +171,16 @@ refusals! {
     /// It did fly: what failed is reading the ship back for the answer.
     FlightNotReadBack = "flight_not_read_back", INTERNAL_SERVER_ERROR, "the ship flew, and could not be read back";
 
+    // --------------------------------------------------------- the economy
+    /// An item is bought once and kept.
+    AlreadyOwned = "already_owned", CONFLICT, "that is bought already";
+    /// The second stage of an upgrade waits for the first.
+    NeedsEarlier = "needs_earlier", CONFLICT, "the stage before it has to be bought first";
+    LightShort = "light_short", CONFLICT, "there is less light to spend than that costs";
+    ResearchShort = "research_short", CONFLICT, "there is less research to spend than that costs";
+    EconomyUnreadable = "economy_unreadable", INTERNAL_SERVER_ERROR, "the light and research could not be read";
+    PurchaseNotMade = "purchase_not_made", INTERNAL_SERVER_ERROR, "it could not be bought";
+
     // ------------------------------------------------------ listening
     ListeningUnreadable = "listening_unreadable", INTERNAL_SERVER_ERROR, "the listening could not be read";
     ListenBrainzTokenMalformed = "listenbrainz_token_malformed", BAD_REQUEST, "that does not look like a ListenBrainz token";
@@ -244,6 +254,18 @@ impl From<crate::ship::Refusal> for Refusal {
             crate::ship::Refusal::NotARoute => Self::NotARoute,
             crate::ship::Refusal::FuelShort => Self::FuelShort,
             crate::ship::Refusal::NowhereToJump => Self::NowhereToJump,
+        }
+    }
+}
+
+impl From<crate::economy::Refusal> for Refusal {
+    fn from(declined: crate::economy::Refusal) -> Self {
+        match declined {
+            crate::economy::Refusal::NoShip => Self::NoShip,
+            crate::economy::Refusal::Owned => Self::AlreadyOwned,
+            crate::economy::Refusal::NeedsEarlier => Self::NeedsEarlier,
+            crate::economy::Refusal::Short(crate::economy::Currency::Light) => Self::LightShort,
+            crate::economy::Refusal::Short(crate::economy::Currency::Research) => Self::ResearchShort,
         }
     }
 }

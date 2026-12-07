@@ -9,6 +9,7 @@ const ship: Ship = {
   fuel: 3,
   tank: 12,
   costs: { hop: 1, blind: 4 },
+  reach: 8,
   routes: [route(2), route(3), route(4)],
   last: null,
 }

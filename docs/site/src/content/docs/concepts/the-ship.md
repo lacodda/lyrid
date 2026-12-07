@@ -40,7 +40,16 @@ first.
 
 A star's neighbour is musically close to it, so a chain of hops is a chain of
 artists, each like the last. Eight is the drive's reach; the strongest threads
-of a star, not all of them.
+of a star, not all of them. The **engine**, bought with light, lengthens it:
+twelve routes, and sixteen with its second stage. The panel says how many the
+ship has.
+
+## Upgrades
+
+**Upgrades** on the panel is where light is spent: the engine, a scanner that
+reads a star's sound, an antenna for the signal of the day and a hold that
+carries more contracts. The panel shows the light there is to spend.
+[The economy](/lyrid/concepts/the-economy/) has the catalogue.
 
 ## Fuel
 
@@ -54,7 +63,8 @@ you link, or a Last.fm file, lights stars and adds no fuel, as it pays no light.
 
 Listening to what you already know gathers [light](/lyrid/concepts/scrobbling/)
 and never moves the ship. The two say different things: light is how much you
-listen, fuel is how much new you hear.
+listen, fuel is how much new you hear. Light is spent on the ship's
+[upgrades](#upgrades); fuel only on flying.
 
 Nothing tops the tank past twelve: a day of discoveries with a full tank is a
 full tank. What fuel you have is worked out from your openings and the ship's

@@ -49,7 +49,12 @@ issued.
 When the third new star opens, the panel says the home sector is charted, once,
 and can be put away. The contract remembers the moment it was fulfilled - the
 moment of that third opening - and stays fulfilled whatever a later canon does
-to the neighbourhood.
+to the neighbourhood. It pays ten research, which buys the
+[lenses](/lyrid/concepts/the-economy/).
+
+After it come the contracts of the day: every day the ship is handed new ones
+about where it is - a sector to chart, a station's roster to explore.
+[The economy](/lyrid/concepts/the-economy/#contracts-of-the-day) says how.
 
 ## The ship
 

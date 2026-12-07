@@ -93,6 +93,10 @@ pub struct Listen {
     pub artists: Vec<Uuid>,
     /// The recording's length as reported, in whole seconds.
     pub seconds: Option<i32>,
+    /// When ListenBrainz received it, in seconds since the epoch, when it
+    /// said. Listens submitted in one request share it: an import, a backlog
+    /// sent at once, or a script.
+    pub inserted_at: Option<i64>,
 }
 
 /// What one read brought back.
@@ -544,6 +548,20 @@ fn parse_listen(value: &serde_json::Value) -> Result<Listen, Failure> {
         recording_msid,
         artists: artists_of(mapping, info),
         seconds: info.and_then(seconds_of),
+        inserted_at: value.get("inserted_at").and_then(inserted_at_of),
+    })
+}
+
+/// When ListenBrainz received a listen: whole seconds, which is how it
+/// writes them, or a float now and then. Anything else is no moment, and costs
+/// that field rather than the listen.
+fn inserted_at_of(value: &serde_json::Value) -> Option<i64> {
+    value.as_i64().or_else(|| {
+        value.as_f64().filter(|seconds| seconds.is_finite() && seconds.abs() < 1e15).map(|seconds| {
+            #[allow(clippy::cast_possible_truncation, reason = "finite and well inside i64 just above")]
+            let whole = seconds.floor() as i64;
+            whole
+        })
     })
 }
 

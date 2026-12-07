@@ -18,6 +18,13 @@ interface Props {
   tuning: boolean
   onRadio: (nebula: Nebula) => void
   onSignal: () => void
+  /**
+   * Whether the signal of the day can be picked up: in the exploration mode,
+   * once the ship carries an antenna (ADR 0035); everywhere else, always.
+   */
+  antenna: boolean
+  /** Opens the ship's upgrades, where the antenna is bought; `null` without a ship. */
+  onUpgrades: (() => void) | null
   /** Steps a radio back or on. */
   onStep: (by: 1 | -1) => void
   /** The song a radio was playing has ended. */
@@ -41,7 +48,7 @@ interface Props {
  */
 export function Player(props: Props) {
   const { t } = useTranslation()
-  const { listening, here, note, tuning, onRadio, onSignal, onStop, className } = props
+  const { listening, here, note, tuning, onRadio, onSignal, antenna, onUpgrades, onStop, className } = props
 
   // The width of the column it heads on a phone: across the window under the
   // search box when it is upright (ADR 0031), down the left under the mark
@@ -69,9 +76,17 @@ export function Player(props: Props) {
           >
             {here ? t('listen.radioOf', { name: here.name }) : t('listen.radio')}
           </Button>
-          <Button size="sm" disabled={tuning} onClick={onSignal}>
-            {tuning ? t('listen.tuning') : t('listen.signal')}
-          </Button>
+          {antenna ? (
+            <Button size="sm" disabled={tuning} onClick={onSignal}>
+              {tuning ? t('listen.tuning') : t('listen.signal')}
+            </Button>
+          ) : (
+            // Without an antenna there is no signal to pick up; the button
+            // says so and leads to where one is bought.
+            <Button size="sm" disabled={!onUpgrades} disabledReason={t('listen.needsAntenna')} onClick={onUpgrades ?? undefined}>
+              {t('listen.signalLocked')}
+            </Button>
+          )}
         </div>
         {note && (
           <p role="status" className="m-0 text-2xs text-dim">

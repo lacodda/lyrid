@@ -37,10 +37,15 @@ A listen credited to several artists opens each of them. A listen ListenBrainz c
 - A listen pays when it arrives, under the rule of that day, and keeps what it paid.
 - A listen is priced as of its own moment: one that arrives late counts what you had heard before it was played, not what you heard after.
 - Only listening heard while the account is linked pays. History and files pay nothing.
+- A listen counts **no more minutes than passed before the next one**: two songs cannot both have played in the same three minutes, and a listen followed within half a minute pays nothing.
+- Listens **sent to ListenBrainz in one request** - an import, a backlog sent in one go, a script - pay nothing.
+- **One day pays for sixteen hours** of listening at most, by the day in UTC it was heard in.
+
+A listen that pays nothing still opens its stars and still counts towards what is familiar. The last three rules guard light now that it can be spent; listens paid before them keep what they were paid.
 
 The new pays five times the familiar on purpose: the sky is for finding music, and an album by someone you had never heard of is worth more to it than the hundredth play of an old favourite.
 
-Light is gathered whichever mode your account will be in. What it buys arrives with the game.
+Light is gathered whichever mode your account is in. In the exploration mode it buys the ship's upgrades - see [the economy](/lyrid/concepts/the-economy/).
 
 ## When listening is read
 
@@ -55,7 +60,7 @@ When ListenBrainz cannot be reached, asks lyrid to wait, or no longer knows the 
 
 ## What is kept
 
-For each listen: when it was, which artists it was by (their MusicBrainz ids), how long it ran, the light it gathered (none for the past) and where it came from — ListenBrainz or a Last.fm file. No track or album names. See [what lyrid keeps](/lyrid/reference/accounts/) — the export hands every row back, and deleting the account removes them.
+For each listen: when it was, which artists it was by (their MusicBrainz ids), how long it ran, the light it gathered and the minutes it was paid for (none for the past) and where it came from — ListenBrainz or a Last.fm file. No track or album names. See [what lyrid keeps](/lyrid/reference/accounts/) — the export hands every row back, and deleting the account removes them.
 
 **Unlink** stops the reading. What was gathered stays with the account until the account is deleted.
 

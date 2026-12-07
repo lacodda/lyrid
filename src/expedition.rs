@@ -18,10 +18,12 @@
 
 use serde::Serialize;
 use sqlx::{Connection, PgConnection};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use crate::import::special::special_purpose;
+
+pub mod board;
 
 /// How many new stars of the home sector the first contract asks for: the
 /// three echoes a home port shows, which is a next step that is always in
@@ -54,14 +56,57 @@ pub struct Port {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Contract {
     pub id: i32,
+    /// `home_sector`, `sector` or `station`.
     pub kind: String,
+    /// The star whose neighbourhood it is about -- for a station, the star it
+    /// was issued at, whose station it is.
     pub star: Port,
+    /// The station whose roster a station contract is about.
+    pub station: Option<Station>,
     pub goal: i16,
-    /// New stars of the sector opened since it was issued, up to the goal.
+    /// New stars opened since it was issued, up to the goal: of the star's
+    /// neighbourhood, or of the station's roster.
     pub progress: i16,
+    /// The research it pays once fulfilled.
+    pub reward: i16,
+    /// The day of a contract of the day, in UTC; it is open until that day
+    /// ends. `None` for the expedition's first.
+    pub day: Option<Date>,
     pub issued_at: OffsetDateTime,
     pub done_at: Option<OffsetDateTime>,
 }
+
+/// A station a contract is about: a label, or a scene.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Station {
+    pub kind: StationKind,
+    /// The Discogs label id, or the Wikidata place's number.
+    pub id: i32,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StationKind {
+    Label,
+    Scene,
+}
+
+/// The moment a contract of this day stops counting: the next midnight, UTC.
+pub fn due(day: Date) -> OffsetDateTime {
+    day.next_day().unwrap_or(day).midnight().assume_utc()
+}
+
+/// Today, as the board of contracts counts days: in UTC.
+pub fn today() -> Date {
+    OffsetDateTime::now_utc().date()
+}
+
+/// How many days after its own a contract of the day is still looked at:
+/// listening read from ListenBrainz reaches back two days (ADR 0019), so a
+/// listen that fulfilled yesterday's contract may be read today. After that a
+/// contract never fulfilled stays so, and is not looked at again.
+const SETTLE_DAYS: i64 = 2;
 
 /// Sets out from the star with this MusicBrainz id: makes it the home port,
 /// opens it as named, and issues the first contract. All of it or none.
@@ -118,12 +163,15 @@ pub async fn begin(conn: &mut PgConnection, user: i32, mbid: Uuid) -> sqlx::Resu
     let unopened = sector(&mut tx, user, id).await?.iter().filter(|(_, first)| first.is_none()).count();
     let goal = i16::try_from(unopened.min(FIRST_GOAL)).unwrap_or(0);
     sqlx::query(
-        "INSERT INTO contract (user_id, kind, star_mbid, goal, done_at)
-         VALUES ($1, 'home_sector', $2, $3, CASE WHEN $3 = 0 THEN now() END)",
+        "INSERT INTO contract (user_id, kind, star_mbid, goal, reward, done_at)
+         VALUES ($1, 'home_sector', $2, $3, $4, CASE WHEN $3 = 0 THEN now() END)",
     )
     .bind(user)
     .bind(mbid)
     .bind(goal)
+    // Nothing to ask for, nothing to pay: a contract fulfilled as it is
+    // issued was not fulfilled by anyone.
+    .bind(if goal == 0 { 0 } else { board::REWARD })
     .execute(&mut *tx)
     .await?;
 
@@ -154,62 +202,101 @@ pub async fn home_port(conn: &mut PgConnection, user: i32) -> sqlx::Result<Optio
     Ok(row.and_then(|(mbid, id, name, x, y)| mbid.map(|mbid| placed(mbid, id, name, x, y))))
 }
 
-/// Every contract of this person, oldest first, with its progress -- and any
-/// that the openings have fulfilled since the last look are marked so here, at
-/// the moment of the opening that did it.
+/// The contracts worth showing -- the expedition's first, and those of today
+/// and the days still settling -- oldest first, with their progress. Any the
+/// openings have fulfilled since the last look are marked so here, at the
+/// moment of the opening that did it.
+///
+/// A contract of a day longer past is not looked at: it was fulfilled within
+/// its day or it never will be, and what it paid is in the record already.
 pub async fn contracts(conn: &mut PgConnection, user: i32) -> sqlx::Result<Vec<Contract>> {
     type Row = (
         i32,
         String,
         Uuid,
         i16,
+        i16,
+        Option<Date>,
         OffsetDateTime,
         Option<OffsetDateTime>,
+        Option<i32>,
+        Option<i32>,
+        Option<String>,
         Option<i32>,
         Option<String>,
         Option<f32>,
         Option<f32>,
     );
+    let since = today() - time::Duration::days(SETTLE_DAYS);
     let rows = sqlx::query_as::<_, Row>(
-        "SELECT c.id, c.kind, c.star_mbid, c.goal, c.issued_at, c.done_at, a.id, a.name, p.x, p.y
+        "SELECT c.id, c.kind, c.star_mbid, c.goal, c.reward, c.day, c.issued_at, c.done_at,
+                c.label_id, c.scene_qid, COALESCE(l.name, w.label),
+                a.id, a.name, p.x, p.y
          FROM contract c
+         LEFT JOIN label l ON l.id = c.label_id
+         LEFT JOIN wikidata_item w ON w.qid = c.scene_qid
          LEFT JOIN artist a ON a.mbid = c.star_mbid
          LEFT JOIN artist_position p ON p.artist_id = a.id
              AND p.layout_id = (SELECT id FROM sky_layout ORDER BY created_at DESC LIMIT 1)
-         WHERE c.user_id = $1
-         ORDER BY c.issued_at, c.id",
+         WHERE c.user_id = $1 AND (c.day IS NULL OR c.day >= $2)
+         ORDER BY c.day NULLS FIRST, c.slot, c.issued_at, c.id",
     )
     .bind(user)
+    .bind(since)
     .fetch_all(&mut *conn)
     .await?;
 
     let mut contracts = Vec::with_capacity(rows.len());
-    for (id, kind, mbid, goal, issued_at, mut done_at, artist, name, x, y) in rows {
+    for (id, kind, mbid, goal, reward, day, issued_at, mut done_at, label, scene, station_name, artist, name, x, y) in rows {
         let star = placed(mbid, artist, name, x, y);
-        let progress = match (done_at, star.id.filter(|_| star.x.is_some())) {
-            (Some(_), _) => goal,
-            // A star the sky on show does not hold has no neighbourhood today;
-            // the contract waits for a canon that holds it again.
-            (None, None) => 0,
-            (None, Some(artist)) => {
-                let reached = fulfilled(&sector(conn, user, artist).await?, issued_at, goal);
-                if let Some(at) = reached.done_at {
-                    sqlx::query("UPDATE contract SET done_at = $2 WHERE id = $1 AND done_at IS NULL")
-                        .bind(id)
-                        .bind(at)
-                        .execute(&mut *conn)
-                        .await?;
-                    done_at = Some(at);
+        let station = match (label, scene) {
+            (Some(id), _) => Some(Station {
+                kind: StationKind::Label,
+                id,
+                name: station_name,
+            }),
+            (None, Some(id)) => Some(Station {
+                kind: StationKind::Scene,
+                id,
+                name: station_name,
+            }),
+            (None, None) => None,
+        };
+        let progress = if done_at.is_some() {
+            goal
+        } else {
+            let members = match (&station, star.id.filter(|_| star.x.is_some())) {
+                (Some(station), _) => Some(roster(conn, user, station.kind, station.id).await?),
+                (None, Some(artist)) => Some(sector(conn, user, artist).await?),
+                // A star the sky on show does not hold has no neighbourhood
+                // today; the contract waits for a canon that holds it again.
+                (None, None) => None,
+            };
+            match members {
+                Some(members) => {
+                    let reached = fulfilled(&members, issued_at, day.map(due), goal);
+                    if let Some(at) = reached.done_at {
+                        sqlx::query("UPDATE contract SET done_at = $2 WHERE id = $1 AND done_at IS NULL")
+                            .bind(id)
+                            .bind(at)
+                            .execute(&mut *conn)
+                            .await?;
+                        done_at = Some(at);
+                    }
+                    reached.progress
                 }
-                reached.progress
+                None => 0,
             }
         };
         contracts.push(Contract {
             id,
             kind,
             star,
+            station,
             goal,
             progress,
+            reward,
+            day,
             issued_at,
             done_at,
         });
@@ -236,9 +323,14 @@ struct Reached {
 
 /// New stars are the ones first opened at or after the issue -- a star heard
 /// last year is not a discovery of this contract, however recently it was
-/// heard again -- and the contract was fulfilled when the goal-th of them was.
-fn fulfilled(sector: &[(Uuid, Option<OffsetDateTime>)], issued_at: OffsetDateTime, goal: i16) -> Reached {
-    let mut new: Vec<OffsetDateTime> = sector.iter().filter_map(|(_, first)| *first).filter(|first| *first >= issued_at).collect();
+/// heard again -- and before the contract's day ended, when it has one; the
+/// contract was fulfilled when the goal-th of them was.
+fn fulfilled(sector: &[(Uuid, Option<OffsetDateTime>)], issued_at: OffsetDateTime, due: Option<OffsetDateTime>, goal: i16) -> Reached {
+    let mut new: Vec<OffsetDateTime> = sector
+        .iter()
+        .filter_map(|(_, first)| *first)
+        .filter(|first| *first >= issued_at && due.is_none_or(|due| *first < due))
+        .collect();
     new.sort_unstable();
     let wanted = usize::try_from(goal).unwrap_or(0);
     let done_at = wanted.checked_sub(1).and_then(|at| new.get(at)).copied();
@@ -292,6 +384,48 @@ async fn sector(conn: &mut PgConnection, user: i32, star: i32) -> sqlx::Result<V
     .await
 }
 
+/// The roster of a station on the sky on show -- a label's acts, or the acts
+/// from a scene -- and when this person first opened each of them, by either
+/// record, `None` for the ones still dark to them. Placed acts only, as a
+/// sector holds.
+async fn roster(conn: &mut PgConnection, user: i32, kind: StationKind, station: i32) -> sqlx::Result<Vec<(Uuid, Option<OffsetDateTime>)>> {
+    let members = match kind {
+        StationKind::Label => "SELECT la.artist_id AS id FROM label_artist la WHERE la.label_id = $2",
+        StationKind::Scene => "SELECT f.artist_id AS id FROM artist_fact f WHERE f.origin_qid = $2",
+    };
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "WITH shown AS MATERIALIZED (
+             SELECT id FROM sky_layout ORDER BY created_at DESC LIMIT 1
+         ),
+         member AS MATERIALIZED (
+             SELECT DISTINCT a.mbid
+             FROM ({members}) m
+             JOIN shown ON true
+             JOIN artist_position p ON p.layout_id = shown.id AND p.artist_id = m.id
+             JOIN artist a ON a.id = m.id
+             WHERE a.mbid <> ALL($3::uuid[])
+         ),
+         first AS (
+             SELECT mbid, min(at) AS at FROM (
+                 SELECT artist AS mbid, l.listened_at AS at
+                 FROM listen l, unnest(l.artist_mbids) AS artist
+                 WHERE l.user_id = $1 AND artist IN (SELECT mbid FROM member)
+                 UNION ALL
+                 SELECT o.artist_mbid, o.opened_at FROM star_opening o
+                 WHERE o.user_id = $1 AND o.artist_mbid IN (SELECT mbid FROM member)
+             ) both_records
+             GROUP BY mbid
+         )
+         SELECT m.mbid, f.at FROM member m LEFT JOIN first f ON f.mbid = m.mbid
+         ORDER BY m.mbid"
+    )))
+    .bind(user)
+    .bind(station)
+    .bind(special_purpose())
+    .fetch_all(conn)
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -315,7 +449,7 @@ mod tests {
             (id(3), None),          // still dark
             (id(4), Some(at(100))), // opened at the moment it was issued: counts
         ];
-        assert_eq!(fulfilled(&sector, at(100), 3), Reached { progress: 2, done_at: None });
+        assert_eq!(fulfilled(&sector, at(100), None, 3), Reached { progress: 2, done_at: None });
     }
 
     #[test]
@@ -324,7 +458,7 @@ mod tests {
         // The third new star in time, not the last one in the list or the
         // moment somebody looked.
         assert_eq!(
-            fulfilled(&sector, at(100), 3),
+            fulfilled(&sector, at(100), None, 3),
             Reached {
                 progress: 3,
                 done_at: Some(at(300))
@@ -334,7 +468,29 @@ mod tests {
 
     #[test]
     fn a_contract_with_nothing_to_ask_for_has_no_progress_to_make() {
-        assert_eq!(fulfilled(&[(id(1), Some(at(200)))], at(100), 0), Reached { progress: 0, done_at: None });
+        assert_eq!(fulfilled(&[(id(1), Some(at(200)))], at(100), None, 0), Reached { progress: 0, done_at: None });
+    }
+
+    #[test]
+    fn a_contract_of_the_day_counts_nothing_opened_after_its_day() {
+        let sector = [(id(1), Some(at(150))), (id(2), Some(at(250))), (id(3), Some(at(300)))];
+        // The day ended at 250: the second star came at the very end of it,
+        // which is already the next day.
+        assert_eq!(fulfilled(&sector, at(100), Some(at(250)), 2), Reached { progress: 1, done_at: None });
+        assert_eq!(
+            fulfilled(&sector, at(100), Some(at(251)), 2),
+            Reached {
+                progress: 2,
+                done_at: Some(at(250))
+            }
+        );
+    }
+
+    #[test]
+    fn a_day_ends_at_the_next_midnight_utc() {
+        let day = Date::from_calendar_date(2026, time::Month::December, 31).unwrap();
+        let next = Date::from_calendar_date(2027, time::Month::January, 1).unwrap();
+        assert_eq!(due(day), next.midnight().assume_utc());
     }
 
     /// A schema of its own inside a transaction that is rolled back: the tables
@@ -356,6 +512,12 @@ mod tests {
             "star_opening",
             "user_profile",
             "contract",
+            "flight",
+            "purchase",
+            "label",
+            "label_artist",
+            "artist_fact",
+            "wikidata_item",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {schema}.{table} (LIKE public.{table} INCLUDING ALL)"
@@ -549,6 +711,102 @@ mod tests {
         let contract = &contracts(&mut tx, 2).await.unwrap()[0];
         assert_eq!(contract.goal, 0);
         assert!(contract.done_at.is_some());
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_day_s_board_holds_what_the_hold_carries_and_pays_research_when_fulfilled() {
+        let Some(pool) = database().await else { return };
+        let mut tx = pool.begin().await.unwrap();
+        sandbox(&mut tx).await;
+        profile(&mut tx, 1, Some("explore")).await;
+        begin(&mut tx, 1, id(1)).await.unwrap().unwrap();
+        // Named a while ago: the whole test is one transaction, whose clock
+        // stands still, and a star opened at the very moment a contract is
+        // issued counts towards it.
+        run(&mut tx, "UPDATE star_opening SET opened_at = now() - interval '1 hour' WHERE user_id = 1").await;
+        // The stranger is the one star left to open around the second star;
+        // the home sector is the expedition's first contract's, and is not
+        // asked for twice. The home port released on a label with two acts
+        // nobody here has heard.
+        run(
+            &mut tx,
+            "INSERT INTO artist_similarity (metric_id, source_id, target_id, score) VALUES (1, 2, 9, 0.5)",
+        )
+        .await;
+        run(&mut tx, "INSERT INTO label (id, name) VALUES (77, 'Fixture Records')").await;
+        run(
+            &mut tx,
+            "INSERT INTO label_artist (label_id, artist_id, releases) VALUES (77, 1, 9), (77, 3, 2), (77, 4, 1)",
+        )
+        .await;
+        let today = super::today();
+
+        board::issue(&mut tx, 1, today).await.unwrap();
+        board::issue(&mut tx, 1, today).await.unwrap();
+        let first = contracts(&mut tx, 1).await.unwrap();
+        let kinds: Vec<(&str, Uuid, i16, i16)> = first.iter().map(|c| (c.kind.as_str(), c.star.mbid, c.goal, c.reward)).collect();
+        assert_eq!(
+            kinds,
+            [("home_sector", id(1), 3, board::REWARD), ("sector", id(2), 1, board::REWARD)],
+            "one contract of the day, issued once, around a route"
+        );
+        assert_eq!(first[1].day, Some(today));
+
+        // A hold carries a second: the station of the star the ship stands at.
+        run(
+            &mut tx,
+            "INSERT INTO purchase (user_id, item, currency, price) VALUES (1, 'hold_1', 'light', 400)",
+        )
+        .await;
+        board::issue(&mut tx, 1, today).await.unwrap();
+        let second = contracts(&mut tx, 1).await.unwrap();
+        assert_eq!(second.len(), 3);
+        let station = &second[2];
+        assert_eq!((station.kind.as_str(), station.goal), ("station", 2));
+        assert_eq!(
+            station.station,
+            Some(Station {
+                kind: StationKind::Label,
+                id: 77,
+                name: Some("Fixture Records".to_string())
+            })
+        );
+
+        // Two acts of the label heard: the station's contract is fulfilled,
+        // and pays its research; the home sector has two of its three.
+        open(&mut tx, 1, id(3), "now() + interval '1 minute'").await;
+        open(&mut tx, 1, id(4), "now() + interval '2 minutes'").await;
+        let after = contracts(&mut tx, 1).await.unwrap();
+        assert!(after[2].done_at.is_some());
+        assert_eq!((after[0].progress, after[0].done_at), (2, None));
+        let research: i64 = sqlx::query_scalar("SELECT COALESCE(sum(reward), 0)::bigint FROM contract WHERE user_id = 1 AND done_at IS NOT NULL")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(research, i64::from(board::REWARD));
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_contract_of_a_day_long_past_is_not_looked_at() {
+        let Some(pool) = database().await else { return };
+        let mut tx = pool.begin().await.unwrap();
+        sandbox(&mut tx).await;
+        profile(&mut tx, 1, Some("explore")).await;
+        begin(&mut tx, 1, id(1)).await.unwrap().unwrap();
+        sqlx::query(
+            "INSERT INTO contract (user_id, kind, star_mbid, goal, reward, day, slot, issued_at)
+             VALUES (1, 'sector', $1, 3, 10, $2, 0, $3)",
+        )
+        .bind(id(2))
+        .bind(super::today() - time::Duration::days(5))
+        .bind(due(super::today() - time::Duration::days(6)))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        let shown = contracts(&mut tx, 1).await.unwrap();
+        assert_eq!(shown.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(), ["home_sector"]);
         tx.rollback().await.unwrap();
     }
 }

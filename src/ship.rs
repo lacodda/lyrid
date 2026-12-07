@@ -46,7 +46,8 @@ pub const HOP: i16 = 1;
 /// the tank, so a jump is a decision and three in a row empty it.
 pub const BLIND: i16 = 4;
 /// How many routes a star has: its strongest neighbours on the sky shown. The
-/// drive's reach; an engine, bought with light, is what would lengthen it.
+/// drive's reach without an engine; each stage of the engine, bought with
+/// light, adds four (`economy::Owned::reach`).
 pub const ROUTES: i64 = 8;
 
 /// Placed stars looked at in one draw of a blind jump's destination, and how
@@ -159,6 +160,8 @@ pub struct Ship {
     /// The star it stands at, placed when the sky on show holds it.
     pub star: Port,
     pub fuel: i16,
+    /// How many routes the drive reaches from a star.
+    pub reach: i64,
     /// Empty when the sky on show does not hold the star it stands at: a blind
     /// jump is then the way on.
     pub routes: Vec<Route>,
@@ -215,17 +218,40 @@ pub async fn ship(conn: &mut PgConnection, user: i32) -> sqlx::Result<Option<Shi
     };
     let log = flights(conn, user).await?;
     let star = port(conn, standing(&log, home)).await?;
+    let reach = crate::economy::owned(conn, user).await?.reach();
     let routes = match placed_id(&star) {
-        Some(id) => routes(conn, id).await?,
+        Some(id) => routes(conn, id, reach).await?,
         None => Vec::new(),
     };
     let fuel = tank(conn, user, &log).await?;
     Ok(Some(Ship {
         star,
         fuel,
+        reach,
         routes,
         last: log.last().cloned(),
     }))
+}
+
+/// Whether this person has a ship: the exploration mode, its expedition begun.
+pub async fn has_ship(conn: &mut PgConnection, user: i32) -> sqlx::Result<bool> {
+    Ok(launched(conn, user, false).await?.is_some())
+}
+
+/// The star the ship stands at, and the routes from there, or `None` without a
+/// ship. What a contract of the day is issued about.
+pub(crate) async fn whereabouts(conn: &mut PgConnection, user: i32) -> sqlx::Result<Option<(Port, Vec<Route>)>> {
+    let Some(home) = launched(conn, user, false).await? else {
+        return Ok(None);
+    };
+    let log = flights(conn, user).await?;
+    let star = port(conn, standing(&log, home)).await?;
+    let reach = crate::economy::owned(conn, user).await?.reach();
+    let routes = match placed_id(&star) {
+        Some(id) => routes(conn, id, reach).await?,
+        None => Vec::new(),
+    };
+    Ok(Some((star, routes)))
 }
 
 /// Flies the ship: a hop along a route, or a blind jump. The flight is written
@@ -259,8 +285,9 @@ pub async fn fly(conn: &mut PgConnection, user: i32, heading: Heading) -> sqlx::
                     .fetch_one(&mut *tx)
                     .await?;
             let here = port(&mut tx, from).await?;
+            let reach = crate::economy::owned(&mut tx, user).await?.reach();
             let reachable = match placed_id(&here) {
-                Some(id) => routes(&mut tx, id).await?.iter().any(|route| route.mbid == to),
+                Some(id) => routes(&mut tx, id, reach).await?.iter().any(|route| route.mbid == to),
                 None => false,
             };
             if !reachable {
@@ -366,9 +393,9 @@ async fn port(conn: &mut PgConnection, mbid: Uuid) -> sqlx::Result<Port> {
     })
 }
 
-/// The routes of a star: its strongest neighbours on the sky shown, without
-/// the special purpose artists, in the order the echoes rank them.
-async fn routes(conn: &mut PgConnection, star: i32) -> sqlx::Result<Vec<Route>> {
+/// The routes of a star: its `reach` strongest neighbours on the sky shown,
+/// without the special purpose artists, in the order the echoes rank them.
+async fn routes(conn: &mut PgConnection, star: i32, reach: i64) -> sqlx::Result<Vec<Route>> {
     let rows = sqlx::query_as::<_, (i32, Uuid, f32, f32)>(
         "WITH shown AS MATERIALIZED (
              SELECT id, metric_id FROM sky_layout ORDER BY created_at DESC LIMIT 1
@@ -391,7 +418,7 @@ async fn routes(conn: &mut PgConnection, star: i32) -> sqlx::Result<Vec<Route>> 
     )
     .bind(star)
     .bind(special_purpose())
-    .bind(ROUTES)
+    .bind(reach)
     .fetch_all(conn)
     .await?;
     Ok(rows.into_iter().map(|(id, mbid, x, y)| Route { id, mbid, x, y }).collect())

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::refusal::Refusal;
 use super::scrobbling::signed_in;
 use crate::app::AppState;
-use crate::expedition::{self, Contract, Port};
+use crate::expedition::{self, Contract, Port, Station};
 
 pub fn routes() -> Router<AppState> {
     Router::new().route("/api/me/expedition", get(show).put(begin))
@@ -27,6 +27,8 @@ pub fn routes() -> Router<AppState> {
 struct Expedition {
     /// `null` until the expedition has begun.
     home: Option<Home>,
+    /// The day the board of contracts is on, in UTC: `YYYY-MM-DD`.
+    today: String,
     contracts: Vec<ContractView>,
 }
 
@@ -44,8 +46,17 @@ struct ContractView {
     id: i32,
     kind: String,
     star: Port,
+    /// The label or scene a station contract is about, or `null`.
+    station: Option<Station>,
     goal: i16,
     progress: i16,
+    /// The research it pays once fulfilled.
+    reward: i16,
+    /// The day of a contract of the day, `YYYY-MM-DD` in UTC, or `null` for
+    /// the expedition's first.
+    day: Option<String>,
+    /// When a contract of the day stops counting: the next midnight UTC.
+    due_at: Option<String>,
     issued_at: String,
     done_at: Option<String>,
 }
@@ -56,8 +67,12 @@ impl From<Contract> for ContractView {
             id: contract.id,
             kind: contract.kind,
             star: contract.star,
+            station: contract.station,
             goal: contract.goal,
             progress: contract.progress,
+            reward: contract.reward,
+            day: contract.day.map(|day| day.to_string()),
+            due_at: contract.day.map(|day| stamp(expedition::due(day))),
             issued_at: stamp(contract.issued_at),
             done_at: contract.done_at.map(stamp),
         }
@@ -85,6 +100,10 @@ async fn show(State(state): State<AppState>, headers: HeaderMap) -> Response {
 async fn read(state: &AppState, user: i32) -> sqlx::Result<Expedition> {
     let mut conn = state.pool.acquire().await?;
     let home = expedition::home_port(&mut conn, user).await?;
+    // The day's contracts are issued the first time the board is read that
+    // day, by whoever reads it first.
+    let today = expedition::today();
+    expedition::board::issue(&mut conn, user, today).await?;
     let contracts = expedition::contracts(&mut conn, user).await?;
     let home = match home {
         Some(star) => {
@@ -98,6 +117,7 @@ async fn read(state: &AppState, user: i32) -> sqlx::Result<Expedition> {
     };
     Ok(Expedition {
         home,
+        today: today.to_string(),
         contracts: contracts.into_iter().map(ContractView::from).collect(),
     })
 }

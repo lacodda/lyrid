@@ -140,6 +140,20 @@ An address under `/api` that is not a route answers `404` with `no_such_route`, 
 | `flight_not_made` | 500 | the flight could not be made |
 | `flight_not_read_back` | 500 | the ship flew, and could not be read back |
 
+### The economy
+
+`no_ship` above also refuses the economy: only a ship has light and research
+to spend.
+
+| Code | Status | Phrase |
+| --- | --- | --- |
+| `already_owned` | 409 | that is bought already |
+| `needs_earlier` | 409 | the stage before it has to be bought first |
+| `light_short` | 409 | there is less light to spend than that costs |
+| `research_short` | 409 | there is less research to spend than that costs |
+| `economy_unreadable` | 500 | the light and research could not be read |
+| `purchase_not_made` | 500 | it could not be bought |
+
 ### Listening
 
 | Code | Status | Phrase |

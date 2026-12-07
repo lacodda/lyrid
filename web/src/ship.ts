@@ -43,6 +43,8 @@ export interface Ship {
   fuel: number
   tank: number
   costs: { hop: number; blind: number }
+  /** How many routes the drive reaches from a star: eight, and four more for each stage of the engine. */
+  reach: number
   /** Empty when the sky on show does not hold the star it stands at. */
   routes: Route[]
   /** The last flight, or `null` before the first. */

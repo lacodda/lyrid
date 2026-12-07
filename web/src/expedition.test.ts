@@ -1,34 +1,53 @@
 import { describe, expect, it } from 'vitest'
 
-import { asksForHome, contractToShow, echoesOf, newlyFulfilled, type Contract, type Expedition } from './expedition'
+import { asksForHome, contractsToShow, echoesOf, newlyFulfilled, until, type Contract, type Expedition } from './expedition'
 import type { PersonalSky } from './sky/fog'
 
-function contract(id: number, done: boolean, progress = 0): Contract {
+function contract(id: number, done: boolean, progress = 0, day: string | null = null): Contract {
   return {
     id,
-    kind: 'home_sector',
+    kind: day === null ? 'home_sector' : 'sector',
     star: { mbid: 'm', id: 1, name: 'Home', x: 0, y: 0 },
+    station: null,
     goal: 3,
     progress: done ? 3 : progress,
+    reward: 10,
+    day,
+    due_at: day === null ? null : `${day}T23:59:59Z`,
     issued_at: '2026-11-10T10:00:00Z',
     done_at: done ? '2026-11-10T11:00:00Z' : null,
   }
 }
 
 function expedition(...contracts: Contract[]): Expedition {
-  return { home: null, contracts }
+  return { home: null, today: '2026-12-07', contracts }
 }
 
-describe('contractToShow', () => {
-  it('shows the contract still to do', () => {
-    expect(contractToShow(expedition(contract(1, true), contract(2, false)), new Set(), new Set())?.id).toBe(2)
+const ids = (contracts: Contract[]) => contracts.map(contract => contract.id)
+
+describe('contractsToShow', () => {
+  it('shows every contract still to do: the first of the expedition and those of today', () => {
+    const board = expedition(contract(1, true), contract(2, false), contract(3, false, 1, '2026-12-07'))
+    expect(ids(contractsToShow(board, new Set(), new Set()))).toEqual([2, 3])
   })
 
   it('shows a contract fulfilled here until it is put away, and never one fulfilled before', () => {
     const done = expedition(contract(1, true))
-    expect(contractToShow(done, new Set(), new Set())).toBeNull()
-    expect(contractToShow(done, new Set([1]), new Set())?.id).toBe(1)
-    expect(contractToShow(done, new Set([1]), new Set([1]))).toBeNull()
+    expect(contractsToShow(done, new Set(), new Set())).toEqual([])
+    expect(ids(contractsToShow(done, new Set([1]), new Set()))).toEqual([1])
+    expect(contractsToShow(done, new Set([1]), new Set([1]))).toEqual([])
+  })
+
+  it('leaves the contracts of other days off the board, done or not', () => {
+    const board = expedition(contract(4, false, 0, '2026-12-06'), contract(5, true, 3, '2026-12-05'))
+    expect(contractsToShow(board, new Set([5]), new Set())).toEqual([])
+  })
+})
+
+describe('until', () => {
+  it("says the end of a day in UTC as the reader's clock reads it", () => {
+    expect(until('2026-12-08T00:00:00Z', 'en-GB', 'UTC')).toBe('00:00')
+    expect(until('2026-12-08T00:00:00Z', 'en-GB', 'Asia/Kolkata')).toBe('05:30')
   })
 })
 

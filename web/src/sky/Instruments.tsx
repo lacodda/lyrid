@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from 'dowel-ui'
 
 import { panelVariants, SectionLabel } from '@/components/ui/panel'
+import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { count } from '@/metrics'
@@ -11,18 +12,55 @@ import type { Instruments as Settings } from './renderer'
 interface Props {
   value: Settings
   onChange: (next: Settings) => void
+  /**
+   * The instruments the exploration mode has not bought yet, each with its
+   * price in research when the economy has said it. Absent, everything is
+   * open: a visitor and the creative mode have every lens from the start.
+   */
+  locked?: { lens: number | null | false; timeMachine: number | null | false }
+  /** Opens the upgrades, where a locked instrument is bought. */
+  onUnlock?: () => void
   className?: string
 }
 
 /**
+ * A lens not bought yet: what it is, and a button that says what it costs and
+ * leads to where it is bought. One line, the height of the switch it stands in
+ * for, so a locked panel is no taller than an open one.
+ */
+function Locked({ label, price, onUnlock }: { label: string; price: number | null; onUnlock?: () => void }) {
+  const { t, i18n } = useTranslation()
+  const cost = price === null ? t('instruments.locked') : t('instruments.lockedPrice', { number: price.toLocaleString(i18n.resolvedLanguage ?? 'en') })
+  return (
+    <div className="flex items-center justify-between gap-2 text-xs">
+      <span className="min-w-0 truncate text-dim">{label}</span>
+      <Button
+        size="sm"
+        variant="soft"
+        className="shrink-0"
+        disabled={!onUnlock}
+        disabledReason={t('instruments.lockedWhy')}
+        onClick={onUnlock}
+        aria-label={t('instruments.unlockLabel', { name: label, cost })}
+      >
+        {cost}
+      </Button>
+    </div>
+  )
+}
+
+/**
  * The observer's instruments: the era lens and the time machine.
+ *
+ * In the exploration mode each is bought with research, from the contracts
+ * (ADR 0035); until then it says what it costs and where it is bought.
  *
  * Both change how the whole field is drawn and nothing else — no request, no
  * new tiles — so they are switches that act at once rather than a form with a
  * button. The time machine opens on the present, which draws the sky as it
  * always was; moving the slider back is what makes stars go out.
  */
-export function Instruments({ value, onChange, className }: Props) {
+export function Instruments({ value, onChange, locked, onUnlock, className }: Props) {
   const { t } = useTranslation()
   const range = timeRange()
   const travelling = value.until !== null
@@ -33,17 +71,24 @@ export function Instruments({ value, onChange, className }: Props) {
         {t('instruments.heading')}
       </SectionLabel>
 
-      <Switch
-        checked={value.lens}
-        onCheckedChange={lens => {
-          if (lens) count('lens_used')
-          onChange({ ...value, lens })
-        }}
-      >
-        {t('instruments.lens')}
-      </Switch>
+      {locked && locked.lens !== false ? (
+        <Locked label={t('instruments.lens')} price={locked.lens} onUnlock={onUnlock} />
+      ) : (
+        <Switch
+          checked={value.lens}
+          onCheckedChange={lens => {
+            if (lens) count('lens_used')
+            onChange({ ...value, lens })
+          }}
+        >
+          {t('instruments.lens')}
+        </Switch>
+      )}
       {value.lens && <Legend />}
 
+      {locked && locked.timeMachine !== false ? (
+        <Locked label={t('instruments.timeMachine')} price={locked.timeMachine} onUnlock={onUnlock} />
+      ) : (
       <Switch
         checked={travelling}
         onCheckedChange={on => {
@@ -54,6 +99,7 @@ export function Instruments({ value, onChange, className }: Props) {
       >
         {t('instruments.timeMachine')}
       </Switch>
+      )}
       {travelling && (
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline justify-between text-xs">

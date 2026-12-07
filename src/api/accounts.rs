@@ -890,7 +890,7 @@ type ProfileRow = (
     Option<i16>,
 );
 
-type ListenRow = (OffsetDateTime, uuid::Uuid, Vec<uuid::Uuid>, Option<i32>, Option<i32>, String);
+type ListenRow = (OffsetDateTime, uuid::Uuid, Vec<uuid::Uuid>, Option<i32>, Option<i32>, Option<i16>, String);
 
 /// This year, by the server's clock: the latest year someone can have been
 /// born in.
@@ -943,7 +943,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
     // whole of what the account has heard, history and files included -- and
     // that is the point: the export is the rows, not a summary of them.
     let listens = sqlx::query_as::<_, ListenRow>(
-        "SELECT listened_at, recording, artist_mbids, seconds, light, source FROM listen WHERE user_id = $1 ORDER BY listened_at, recording",
+        "SELECT listened_at, recording, artist_mbids, seconds, light, minutes, source FROM listen WHERE user_id = $1 ORDER BY listened_at, recording",
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -951,6 +951,15 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
 
     let (openings, contracts) = export_progress(pool, user_id).await?;
     let flights = export_flights(pool, user_id).await?;
+    // What was bought, at the price it was bought at. The balances are not
+    // here because they are not held: they are the listens' light and the
+    // contracts' research, less these.
+    let purchases = sqlx::query_as::<_, (String, String, i32, OffsetDateTime)>(
+        "SELECT item, currency, price, bought_at FROM purchase WHERE user_id = $1 ORDER BY bought_at, item",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
 
     Ok(Some(serde_json::json!({
         "exported_at": stamp(OffsetDateTime::now_utc()),
@@ -991,15 +1000,25 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         "openings": openings,
         "contracts": contracts,
         "flights": flights,
+        "purchases": purchases
+            .into_iter()
+            .map(|(item, currency, price, bought_at)| serde_json::json!({
+                "item": item,
+                "currency": currency,
+                "price": price,
+                "bought_at": stamp(bought_at),
+            }))
+            .collect::<Vec<_>>(),
         "listens": listens
             .into_iter()
-            .map(|(listened_at, recording, artists, seconds, light, source)| serde_json::json!({
+            .map(|(listened_at, recording, artists, seconds, light, minutes, source)| serde_json::json!({
                 "listened_at": stamp(listened_at),
                 "source": source,
                 "recording": recording,
                 "artist_mbids": artists,
                 "seconds": seconds,
                 "light": light,
+                "minutes": minutes,
             }))
             .collect::<Vec<_>>(),
     })))
@@ -1044,8 +1063,20 @@ async fn export_progress(pool: &PgPool, user_id: i32) -> sqlx::Result<(serde_jso
 
     // The contracts as issued, with the moment each was fulfilled. Progress is
     // not here because it is not held: it is the openings above, counted.
-    let contracts = sqlx::query_as::<_, (String, uuid::Uuid, i16, OffsetDateTime, Option<OffsetDateTime>)>(
-        "SELECT kind, star_mbid, goal, issued_at, done_at FROM contract WHERE user_id = $1 ORDER BY issued_at, id",
+    type ContractRow = (
+        String,
+        uuid::Uuid,
+        i16,
+        i16,
+        Option<time::Date>,
+        Option<i32>,
+        Option<i32>,
+        OffsetDateTime,
+        Option<OffsetDateTime>,
+    );
+    let contracts = sqlx::query_as::<_, ContractRow>(
+        "SELECT kind, star_mbid, goal, reward, day, label_id, scene_qid, issued_at, done_at
+         FROM contract WHERE user_id = $1 ORDER BY issued_at, id",
     )
     .bind(user_id)
     .fetch_all(pool)
@@ -1063,11 +1094,15 @@ async fn export_progress(pool: &PgPool, user_id: i32) -> sqlx::Result<(serde_jso
         .collect::<Vec<_>>();
     let contracts = contracts
         .into_iter()
-        .map(|(kind, star_mbid, goal, issued_at, done_at)| {
+        .map(|(kind, star_mbid, goal, reward, day, label_id, scene_qid, issued_at, done_at)| {
             serde_json::json!({
                 "kind": kind,
                 "star_mbid": star_mbid,
+                "label_id": label_id,
+                "scene_qid": scene_qid,
                 "goal": goal,
+                "reward": reward,
+                "day": day.map(|day| day.to_string()),
                 "issued_at": stamp(issued_at),
                 "done_at": done_at.map(stamp),
             })

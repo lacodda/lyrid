@@ -43,7 +43,7 @@ use crate::app::AppState;
 /// something that identifies a person -- an artist id, a search term. A closed
 /// list cannot carry a payload, which is the property that makes the promise
 /// hold against a hostile client rather than a polite one.
-const MECHANICS: [&str; 27] = [
+const MECHANICS: [&str; 28] = [
     // The sky opened at all, once per visit.
     "sky_opened",
     // A star's card was opened.
@@ -98,6 +98,8 @@ const MECHANICS: [&str; 27] = [
     "ship_flown",
     // The ship jumped blind.
     "blind_jumped",
+    // An upgrade or a lens was bought.
+    "item_bought",
 ];
 
 pub fn routes() -> Router<AppState> {

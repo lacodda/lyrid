@@ -15,14 +15,15 @@ Built so far:
 - **Echoes:** each open star reflects its three closest unheard stars, so there is always a next step in sight.
 - **The expedition:** you name an artist you love, their star becomes your home port, and the first contract asks you to chart the home sector around it. [The expedition](/lyrid/concepts/the-expedition/) says how.
 - **The ship:** it sets out from the home port and hops along the threads of similarity, or jumps blind into a sector you have no thread into; every new star you hear is fuel for it. [The ship](/lyrid/concepts/the-ship/) says how.
+- **The economy:** light from listening buys the ship's upgrades - an engine, a scanner, an antenna, a hold - and research from contracts buys the lenses; every day hands you contracts about where the ship is. [The economy](/lyrid/concepts/the-economy/) says how.
 
-Still to come, each in a version of its own: light as a currency you can spend, more contracts and quests, and the upgrades that decide how far you can travel and how much you can see from a distance.
+Still to come, each in a version of its own: instruments that see far into the dark, objects of the sky, quests, and an observatory for what you found.
 
 The reward for playing well is a sky that is genuinely yours, lit only where you have actually been.
 
 ## Creative
 
-The whole sky is open from the first minute. No fog gating anything and no progression to grind through.
+The whole sky is open from the first minute, and every instrument with it: the lenses, the spectrum on a card, the signal of the day. No fog gating anything and no progression to grind through.
 
 This is the mode for the daily instrument: look up an artist, read the card, compare two spectra, put a nebula on the radio, export a poster of a region. It keeps no openings, because there is nothing for them to open.
 

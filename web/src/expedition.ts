@@ -23,13 +23,32 @@ export interface Home extends PortStar {
   uploads: string | null
 }
 
+/** A station a contract is about: a label by its Discogs id, or a scene by its Wikidata place. */
+export interface ContractStation {
+  kind: 'label' | 'scene'
+  id: number
+  name: string | null
+}
+
 export interface Contract {
   id: number
-  /** `home_sector`: open new stars of the home port's neighbourhood. */
-  kind: string
+  /**
+   * `home_sector`: the expedition's first, about the home port's
+   * neighbourhood. `sector`: a contract of the day about a star's
+   * neighbourhood. `station`: one about a station's roster.
+   */
+  kind: 'home_sector' | 'sector' | 'station'
+  /** The star whose neighbourhood it is about; for a station, the star whose station it is. */
   star: PortStar
+  station: ContractStation | null
   goal: number
   progress: number
+  /** The research it pays once fulfilled. */
+  reward: number
+  /** `YYYY-MM-DD` in UTC for a contract of the day, `null` for the expedition's first. */
+  day: string | null
+  /** RFC 3339: when a contract of the day stops counting, the next midnight UTC. */
+  due_at: string | null
   /** RFC 3339. */
   issued_at: string
   /** RFC 3339; `null` while it is still to do. */
@@ -39,10 +58,12 @@ export interface Contract {
 export interface Expedition {
   /** `null` until it has begun. */
   home: Home | null
+  /** The day the board of contracts is on: `YYYY-MM-DD` in UTC. */
+  today: string
   contracts: Contract[]
 }
 
-export const NO_EXPEDITION: Expedition = { home: null, contracts: [] }
+export const NO_EXPEDITION: Expedition = { home: null, today: '', contracts: [] }
 
 export async function fetchExpedition(signal?: AbortSignal): Promise<Expedition> {
   const response = await fetch('/api/me/expedition', { signal, credentials: 'same-origin' })
@@ -66,15 +87,26 @@ export async function beginExpedition(mbid: string): Promise<Expedition> {
 }
 
 /**
- * The contract the panel is about: the oldest one still to do, or else one
- * fulfilled while this page was open and not yet put away -- the moment a
- * contract is fulfilled deserves to be seen, and a contract fulfilled last week
- * does not need to be seen again on every visit.
+ * The contracts the board shows: the expedition's first and today's, each
+ * while it is still to do -- and once fulfilled while this page was open, until
+ * it is put away. The moment a contract is fulfilled deserves to be seen; a
+ * contract fulfilled last week, or yesterday's that ran out, does not need to
+ * be seen again on every visit.
  */
-export function contractToShow(expedition: Expedition, fulfilledHere: ReadonlySet<number>, putAway: ReadonlySet<number>): Contract | null {
-  const open = expedition.contracts.find(contract => contract.done_at === null)
-  if (open) return open
-  return expedition.contracts.find(contract => fulfilledHere.has(contract.id) && !putAway.has(contract.id)) ?? null
+export function contractsToShow(expedition: Expedition, fulfilledHere: ReadonlySet<number>, putAway: ReadonlySet<number>): Contract[] {
+  return expedition.contracts.filter(contract => {
+    if (contract.day !== null && contract.day !== expedition.today) return false
+    if (contract.done_at === null) return true
+    return fulfilledHere.has(contract.id) && !putAway.has(contract.id)
+  })
+}
+
+/**
+ * When a contract of the day runs out, in the reader's own time: its day ends
+ * at midnight UTC, which is some other hour of the clock for most readers.
+ */
+export function until(dueAt: string, locale: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone }).format(new Date(dueAt))
 }
 
 /**

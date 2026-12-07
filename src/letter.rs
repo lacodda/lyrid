@@ -678,8 +678,8 @@ mod tests {
             (at(2026, 10, 19, 0, 0), new, Some(15)),
         ] {
             sqlx::query(
-                "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, source)
-                 VALUES ($1, $2, $3, ARRAY[$4], 180, $5, 'listenbrainz')",
+                "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, minutes, source)
+                 VALUES ($1, $2, $3, ARRAY[$4], 180, $5, CASE WHEN $5::int IS NULL THEN NULL ELSE 3 END, 'listenbrainz')",
             )
             .bind(user)
             .bind(when)

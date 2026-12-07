@@ -20,6 +20,11 @@ always has its stars beneath it.
 Names are part of the map and are cut with the tiles — see
 [`labels.json`](/lyrid/reference/tile-format/#labelsjson).
 
+In the [exploration mode](/lyrid/concepts/two-modes/) the era lens and the time
+machine are bought with research, which contracts pay - [the
+economy](/lyrid/concepts/the-economy/). Until then the panel says what each costs,
+and **Upgrades** is the way to it. Everyone else has both from the start.
+
 ## The era lens
 
 Colours every star by the era its act began: before 1960, then each decade to

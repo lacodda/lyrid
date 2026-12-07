@@ -863,7 +863,7 @@ mod tests {
             .execute(&mut *tx)
             .await
             .unwrap();
-        sqlx::query("INSERT INTO contract (user_id, kind, star_mbid, goal) VALUES (1, 'home_sector', $1, 3), (2, 'home_sector', $2, 3)")
+        sqlx::query("INSERT INTO contract (user_id, kind, star_mbid, goal, reward) VALUES (1, 'home_sector', $1, 3, 10), (2, 'home_sector', $2, 3, 10)")
             .bind(id(91))
             .bind(id(20))
             .execute(&mut *tx)

@@ -30,6 +30,9 @@ struct ShipView {
     fuel: i16,
     tank: i16,
     costs: Costs,
+    /// How many routes the drive reaches from a star: eight, and four more for
+    /// each stage of the engine.
+    reach: i64,
     routes: Vec<Route>,
     /// The last flight, or `null` before the first.
     last: Option<FlightView>,
@@ -59,6 +62,7 @@ impl From<Ship> for ShipView {
             fuel: ship.fuel,
             tank: TANK,
             costs: Costs { hop: HOP, blind: BLIND },
+            reach: ship.reach,
             routes: ship.routes,
             last: ship.last.map(FlightView::from),
         }

@@ -53,7 +53,7 @@ const OVERLAP: time::Duration = time::Duration::hours(48);
 /// the day is up.
 const MAPPING_GRACE: time::Duration = time::Duration::hours(24);
 
-/// Rows per INSERT. Seven parameters each, well inside Postgres's limit of
+/// Rows per INSERT. Eight parameters each, well inside Postgres's limit of
 /// 65,535 per statement, and few enough statements that a page of a thousand
 /// listens is one round trip.
 pub(crate) const INSERT_CHUNK: usize = 1000;
@@ -328,6 +328,11 @@ pub async fn apply(conn: &mut PgConnection, claim: &Claim, fetched: Fetched, now
         return Ok(Read::default());
     }
 
+    // Listens ListenBrainz received in one request: counted over everything
+    // this read brought back, before any is set aside, so a batch is a batch
+    // however much of it is new.
+    let batches = batches(&fetched.listens);
+
     let mut listens: Vec<Listen> = fetched
         .listens
         .into_iter()
@@ -360,7 +365,7 @@ pub async fn apply(conn: &mut PgConnection, claim: &Claim, fetched: Fetched, now
         let moments: HashSet<OffsetDateTime> = listens.iter().map(|listen| listen.listened_at).collect();
         let (told_twice, known): (Vec<Row>, Vec<Row>) = known.into_iter().partition(|row| row.4 == "lastfm" && moments.contains(&row.0));
 
-        read = write_listens(&mut tx, claim, &listens, &known, &told_twice, first).await?;
+        read = write_listens(&mut tx, claim, &listens, &known, &told_twice, first, &batches).await?;
     }
 
     sqlx::query("UPDATE listenbrainz_link SET read_through = $2, read_at = now(), failure = NULL WHERE user_id = $1")
@@ -373,6 +378,18 @@ pub async fn apply(conn: &mut PgConnection, claim: &Claim, fetched: Fetched, now
     Ok(read)
 }
 
+/// The moments of receipt that more than one listen shares: requests that
+/// carried several listens at once. A player submits what it plays one listen
+/// at a time; an import, a backlog sent in one go and a script do not (ADR
+/// 0035).
+fn batches(listens: &[Listen]) -> HashSet<i64> {
+    let mut seen: HashMap<i64, usize> = HashMap::new();
+    for at in listens.iter().filter_map(|listen| listen.inserted_at) {
+        *seen.entry(at).or_insert(0) += 1;
+    }
+    seen.into_iter().filter(|(_, count)| *count > 1).map(|(at, _)| at).collect()
+}
+
 /// Prices the new listens against everything heard before them and writes
 /// them, replacing a file's copy of any moment ListenBrainz also tells.
 async fn write_listens(
@@ -382,11 +399,11 @@ async fn write_listens(
     known: &[Row],
     told_twice: &[Row],
     first: OffsetDateTime,
+    batches: &HashSet<i64>,
 ) -> sqlx::Result<Read> {
     if listens.is_empty() {
         return Ok(Read::default());
     }
-
     let artists: Vec<Uuid> = listens
         .iter()
         .flat_map(|listen| listen.artists.iter().copied())
@@ -394,22 +411,15 @@ async fn write_listens(
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
-    // For each artist: how often heard before this stretch, which is where
-    // pricing starts counting, and whether heard at all, which is what makes
-    // an artist in this read an opening or not.
-    let counts: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT artist, count(*) FILTER (WHERE listened_at < $3), count(*)
-         FROM listen, unnest(artist_mbids) AS artist
-         WHERE user_id = $1 AND artist = ANY($2)
-         GROUP BY artist",
-    )
-    .bind(claim.user_id)
-    .bind(&artists)
-    .bind(first)
-    .fetch_all(&mut *tx)
-    .await?;
-    let before: HashMap<Uuid, i64> = counts.iter().map(|(artist, before, _)| (*artist, *before)).collect();
-    let ever: HashSet<Uuid> = counts.iter().filter(|(_, _, ever)| *ever > 0).map(|(artist, _, _)| *artist).collect();
+    // The stretch runs from `first`, where the read began, to the last listen
+    // it holds, new or already in the ledger.
+    let last = listens
+        .iter()
+        .map(|listen| listen.listened_at)
+        .chain(known.iter().map(|row| row.0))
+        .max()
+        .unwrap_or(first);
+    let (priced, ever) = known_before(tx, claim.user_id, &artists, first, last).await?;
 
     // The stretch in the order it was heard: what the ledger holds, and the
     // new listens among it. Only a new listen heard while linked is paid.
@@ -419,7 +429,9 @@ async fn write_listens(
             let heard = light::Heard {
                 artists: &row.2,
                 seconds: row.3,
+                at: row.0,
                 pays: false,
+                batched: false,
             };
             (row.0, row.1, heard, None)
         })
@@ -427,15 +439,17 @@ async fn write_listens(
             let heard = light::Heard {
                 artists: &listen.artists,
                 seconds: listen.seconds,
+                at: listen.listened_at,
                 pays: listen.listened_at >= claim.linked_at,
+                batched: listen.inserted_at.is_some_and(|at| batches.contains(&at)),
             };
             (listen.listened_at, listen.recording_msid, heard, Some(index))
         }))
         .collect();
     timeline.sort_by_key(|entry| (entry.0, entry.1));
-    let prices = light::price(&timeline.iter().map(|entry| entry.2).collect::<Vec<_>>(), &before);
+    let prices = light::price(&timeline.iter().map(|entry| entry.2).collect::<Vec<_>>(), &priced);
 
-    let mut paid: Vec<Option<i32>> = vec![None; listens.len()];
+    let mut paid: Vec<Option<light::Paid>> = vec![None; listens.len()];
     for (entry, price) in timeline.iter().zip(prices) {
         if let Some(index) = entry.3 {
             paid[index] = price;
@@ -460,16 +474,17 @@ async fn write_listens(
             .len(),
         ..Read::default()
     };
-    let rows: Vec<(&Listen, Option<i32>)> = listens.iter().zip(paid).collect();
+    let rows: Vec<(&Listen, Option<light::Paid>)> = listens.iter().zip(paid).collect();
     for chunk in rows.chunks(INSERT_CHUNK) {
-        let mut insert = QueryBuilder::<Postgres>::new("INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, source) ");
-        insert.push_values(chunk, |mut row, (listen, light)| {
+        let mut insert = QueryBuilder::<Postgres>::new("INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, minutes, source) ");
+        insert.push_values(chunk, |mut row, (listen, paid)| {
             row.push_bind(claim.user_id)
                 .push_bind(listen.listened_at)
                 .push_bind(listen.recording_msid)
                 .push_bind(listen.artists.clone())
                 .push_bind(listen.seconds)
-                .push_bind(*light)
+                .push_bind(paid.map(|paid| paid.light))
+                .push_bind(paid.map(|paid| i16::try_from(paid.minutes).unwrap_or(i16::MAX)))
                 .push_bind("listenbrainz");
         });
         insert.push(" ON CONFLICT DO NOTHING RETURNING light");
@@ -478,6 +493,64 @@ async fn write_listens(
         read.light += written.iter().flatten().map(|light| i64::from(*light)).sum::<i64>();
     }
     Ok(read)
+}
+
+/// What pricing a stretch of listening needs from the ledger beyond the
+/// stretch itself, and which of `artists` were ever heard at all -- what makes
+/// an artist in this read an opening or not.
+async fn known_before(
+    tx: &mut PgConnection,
+    user: i32,
+    artists: &[Uuid],
+    first: OffsetDateTime,
+    last: OffsetDateTime,
+) -> sqlx::Result<(light::Known, HashSet<Uuid>)> {
+    // For each artist: how often heard before this stretch, which is where
+    // pricing starts counting, and whether heard at all.
+    let counts: Vec<(Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT artist, count(*) FILTER (WHERE listened_at < $3), count(*)
+         FROM listen, unnest(artist_mbids) AS artist
+         WHERE user_id = $1 AND artist = ANY($2)
+         GROUP BY artist",
+    )
+    .bind(user)
+    .bind(artists)
+    .bind(first)
+    .fetch_all(&mut *tx)
+    .await?;
+    let before: HashMap<Uuid, i64> = counts.iter().map(|(artist, before, _)| (*artist, *before)).collect();
+    let ever: HashSet<Uuid> = counts.iter().filter(|(_, _, ever)| *ever > 0).map(|(artist, _, _)| *artist).collect();
+
+    // What bounds the last listen of the stretch: the next one the ledger
+    // holds after it. And what each day of the stretch has paid for already,
+    // so the day's ceiling counts the listening read before this read.
+    let after: Option<OffsetDateTime> = sqlx::query_scalar("SELECT min(listened_at) FROM listen WHERE user_id = $1 AND listened_at > $2")
+        .bind(user)
+        .bind(last)
+        .fetch_one(&mut *tx)
+        .await?;
+    let days: Vec<(time::Date, i64)> = sqlx::query_as(
+        "SELECT (listened_at AT TIME ZONE 'UTC')::date, sum(minutes)
+         FROM listen
+         WHERE user_id = $1 AND minutes IS NOT NULL
+           AND listened_at >= (($2::timestamptz AT TIME ZONE 'UTC')::date)::timestamp AT TIME ZONE 'UTC'
+           AND listened_at < (($3::timestamptz AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC'
+         GROUP BY 1",
+    )
+    .bind(user)
+    .bind(first)
+    .bind(last)
+    .fetch_all(&mut *tx)
+    .await?;
+    let known = light::Known {
+        before,
+        after,
+        paid: days
+            .into_iter()
+            .map(|(day, minutes)| (day, i32::try_from(minutes).unwrap_or(i32::MAX)))
+            .collect(),
+    };
+    Ok((known, ever))
 }
 
 /// A star of the current sky that a person's listening has named.

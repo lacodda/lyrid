@@ -128,6 +128,7 @@ async fn sandbox(tx: &mut PgConnection) {
         "star_opening",
         "user_profile",
         "flight",
+        "purchase",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TABLE {schema}.{table} (LIKE public.{table} INCLUDING ALL)"
@@ -234,8 +235,8 @@ async fn open(tx: &mut PgConnection, user: i32, mbid: Uuid, how: &str, when: &st
 async fn listen(tx: &mut PgConnection, user: i32, mbid: Uuid, light: Option<i32>, when: &str) {
     let source = if light.is_some() { "listenbrainz" } else { "lastfm" };
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, source)
-         VALUES ($1, {when}, gen_random_uuid(), ARRAY[$2]::uuid[], 200, $3, $4)"
+        "INSERT INTO listen (user_id, listened_at, recording, artist_mbids, seconds, light, minutes, source)
+         VALUES ($1, {when}, gen_random_uuid(), ARRAY[$2]::uuid[], 200, $3, CASE WHEN $3::int IS NULL THEN NULL ELSE 3 END, $4)"
     )))
     .bind(user)
     .bind(mbid)

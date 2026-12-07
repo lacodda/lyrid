@@ -514,7 +514,7 @@ An entry of `opened` is `[id, x, y, brightness, year, name, opened_at]`, where `
 
 ## `GET /api/me/expedition`
 
-Needs a session. The [expedition](/lyrid/concepts/the-expedition/): the home port it set out from, and every contract with its progress, oldest first.
+Needs a session. The [expedition](/lyrid/concepts/the-expedition/): the home port it set out from, and the contracts worth showing with their progress - the expedition's first, and the contracts of today and the two days before. The first read of a day issues that day's board for a person with a ship (see [the economy](/lyrid/concepts/the-economy/#contracts-of-the-day)).
 
 ```json
 {
@@ -523,21 +523,39 @@ Needs a session. The [expedition](/lyrid/concepts/the-expedition/): the home por
     "id": 962, "name": "Marvin Gaye", "x": -5.5, "y": 7.09,
     "uploads": "UU…"
   },
+  "today": "2026-12-07",
   "contracts": [
     {
       "id": 1,
       "kind": "home_sector",
       "star": { "mbid": "afdb7919-059d-43c1-b668-ba1d265e7e42", "id": 962, "name": "Marvin Gaye", "x": -5.5, "y": 7.09 },
+      "station": null,
       "goal": 3,
       "progress": 1,
+      "reward": 10,
+      "day": null,
+      "due_at": null,
       "issued_at": "2026-11-10T10:00:00Z",
+      "done_at": null
+    },
+    {
+      "id": 7,
+      "kind": "station",
+      "star": { "mbid": "afdb7919-059d-43c1-b668-ba1d265e7e42", "id": 962, "name": "Marvin Gaye", "x": -5.5, "y": 7.09 },
+      "station": { "kind": "label", "id": 3500, "name": "Motown" },
+      "goal": 2,
+      "progress": 0,
+      "reward": 10,
+      "day": "2026-12-07",
+      "due_at": "2026-12-08T00:00:00Z",
+      "issued_at": "2026-12-07T09:12:40Z",
       "done_at": null
     }
   ]
 }
 ```
 
-`home` is `null` until the expedition has begun. A star is always named by its MusicBrainz id; `id`, `name`, `x` and `y` are `null` when the sky on show does not hold it. `uploads` is the playlist the player lands on, as on the [card](#get-apiartistsid), or `null`. `progress` counts the stars of the contract's sector first opened at or after `issued_at`, by any record, up to `goal`; it is worked out from the openings on every request and never stored. `done_at` is the moment of the opening that reached the goal, written down the first time it is seen, and stays once written.
+`home` is `null` until the expedition has begun. A star is always named by its MusicBrainz id; `id`, `name`, `x` and `y` are `null` when the sky on show does not hold it. `uploads` is the playlist the player lands on, as on the [card](#get-apiartistsid), or `null`. `today` is the day the board is on, in UTC. `kind` is `home_sector` (the expedition's first), `sector` (a contract of the day about a star's neighbourhood) or `station` (one about a station's roster; `station` names the label by its Discogs id or the scene by its Wikidata place number, and `star` is the star whose station it is). `progress` counts the stars of the contract's sector or roster first opened at or after `issued_at`, by any record, up to `goal` - and for a contract of the day, before `due_at`, the next midnight UTC after its `day`. It is worked out from the openings on every request and never stored. `done_at` is the moment of the opening that reached the goal, written down the first time it is seen, and stays once written. `reward` is the research it pays once fulfilled.
 
 ## `PUT /api/me/expedition`
 
@@ -555,12 +573,13 @@ Needs a session. The [ship](/lyrid/concepts/the-ship/): the star it stands at, t
   "fuel": 9,
   "tank": 12,
   "costs": { "hop": 1, "blind": 4 },
+  "reach": 8,
   "routes": [{ "id": 1131, "mbid": "…", "x": 48.2, "y": -20.7 }],
   "last": { "kind": "hop", "outcome": "arrived", "from": "…", "to": "afdb7919-059d-43c1-b668-ba1d265e7e42", "cost": 1, "at": "2026-12-01T10:00:00Z" }
 }
 ```
 
-`star` is named as the expedition names a star: `id`, `name`, `x` and `y` are `null` when the sky on show does not hold it, and then `routes` is empty. The routes are the eight strongest neighbours of that star by the similarity the sky was laid out from, without MusicBrainz's special purpose artists, strongest first. `fuel` is worked out on every request from the moments new stars were first heard and the log of flights, and never stored. `last` is `null` before the first flight. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
+`star` is named as the expedition names a star: `id`, `name`, `x` and `y` are `null` when the sky on show does not hold it, and then `routes` is empty. The routes are the `reach` strongest neighbours of that star by the similarity the sky was laid out from, without MusicBrainz's special purpose artists, strongest first; `reach` is eight, and four more for each stage of the engine. `fuel` is worked out on every request from the moments new stars were first heard and the log of flights, and never stored. `last` is `null` before the first flight. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
 
 ## `POST /api/me/ship/flights`
 
@@ -576,6 +595,30 @@ Needs a session. Flies the ship: `{"kind": "hop", "to": "…"}` along a route to
 A hop always arrives and burns `costs.hop`. A blind jump comes out at an unheard star none of whose neighbours this person has heard; its `outcome` is `lost` one time in four (`to` is `null`, the ship stays, `costs.blind` is burnt), `bonus` one time in four (it arrives and burns nothing), and `arrived` otherwise. An id the canon has merged lands on the star it became.
 
 Refused with `409`: `no_ship` as for `GET`, `not_a_route` when the star is not among the routes of the star the ship stands at, `fuel_short` when the tank holds less than the flight's full price (a blind jump is paid for in full: a bonus is found, not bought), and `nowhere_to_jump` when no uncharted sector is left. A refused flight burns nothing and moves nothing.
+
+## `GET /api/me/economy`
+
+Needs a session. [The economy](/lyrid/concepts/the-economy/): the light and research there is to spend, the catalogue, and what the purchases come to.
+
+```json
+{
+  "light": { "earned": 1240, "spent": 300, "balance": 940 },
+  "research": { "earned": 20, "spent": 20, "balance": 0 },
+  "items": [
+    { "item": "scanner", "currency": "light", "price": 300, "requires": null, "owned": true },
+    { "item": "engine_2", "currency": "light", "price": 1500, "requires": "engine_1", "owned": false },
+    { "item": "era_lens", "currency": "research", "price": 20, "requires": null, "owned": true }
+  ],
+  "reach": 8,
+  "contracts_per_day": 1
+}
+```
+
+`earned` is light the ledger paid, or research fulfilled contracts paid; `spent` is what the purchases cost. Neither is stored: both are read on every request, after settling any contract fulfilled since it was last looked at. `items` lists every item in the catalogue's order - `scanner`, `engine_1`, `engine_2`, `antenna`, `hold_1`, `hold_2`, `era_lens`, `time_machine`. `reach` is the routes the drive reaches from a star and `contracts_per_day` how many contracts a day's board holds. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
+
+## `POST /api/me/economy/purchases`
+
+Needs a session. Buys an item: `{"item": "scanner"}`. Answers with the economy after it, as `GET` does. Refused with `400` for a name that is not in the catalogue, and with `409`: `no_ship` as for `GET`, `already_owned` (an item is bought once), `needs_earlier` (the second stage of the engine or the hold waits for the first), `light_short` or `research_short` (the balance of the item's currency is less than its price). A refused purchase spends nothing.
 
 ## `PUT /api/me/openings/{mbid}`
 
@@ -699,6 +742,7 @@ heard_shown       home_flown        youth_shown
 lastfm_brought    letter_asked      changes_opened
 mode_chosen       star_opened       expedition_begun
 contract_done     ship_flown        blind_jumped
+item_bought
 ```
 
 A name outside the list answers `404`. The list is what stops a client
