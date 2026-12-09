@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.30.0] - 2026-12-09
+
+### Bug Fixes
+- Move off the yanked serde 1.0.229
+
+### Features
+- See into the dark with a telescope, probes and a radio
+
 ## [0.29.0] - 2026-12-07
 
 ### Bug Fixes
