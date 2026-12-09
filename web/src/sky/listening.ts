@@ -3,14 +3,15 @@
  *
  * There is one player in the product, not one per card: a channel started from
  * a card keeps playing while the listener flies to another star, which is what
- * listening to the sky means. Three things can be on it — one artist's
- * channel, a nebula's radio, or the signal of the day — and they differ only in
- * what happens around the music, so they are one state with three kinds.
+ * listening to the sky means. Four things can be on it — one artist's
+ * channel, a nebula's radio, the signal of the day, or a signal from the dark —
+ * and they differ only in what happens around the music, so they are one state
+ * with four kinds.
  */
 
 import type { Nebula, Station } from '@/api'
 
-export type Listening = { kind: 'channel'; station: Station } | RadioListening | SignalListening
+export type Listening = { kind: 'channel'; station: Station } | RadioListening | SignalListening | DarkListening
 
 export interface RadioListening {
   kind: 'radio'
@@ -34,6 +35,38 @@ export interface SignalListening {
   day: string
   /** Whether the listener has reached the star, which is what names it. */
   found: boolean
+}
+
+/**
+ * The radio from the dark: a star of a sector this person has no thread into,
+ * to be walked to by ear (ADR 0036).
+ */
+export interface DarkListening {
+  kind: 'dark'
+  /** The one picked up, and those behind it for when its channel will not play. */
+  stations: Station[]
+  at: number
+  /** Whether the listener has reached it: until then it is faint, unnamed and nowhere on the map. */
+  found: boolean
+}
+
+/** Whether this is a signal from the dark nobody has reached yet. */
+export function faint(listening: Listening | null): listening is DarkListening & { found: false } {
+  return listening?.kind === 'dark' && !listening.found
+}
+
+/**
+ * What a signal from the dark falls back to when its channel will not play:
+ * the next star behind it, or `null` to stay where it is.
+ *
+ * Only a star that has made no sound and that nobody has reached is swapped for
+ * another. One that was playing is one somebody has been walking to, and one
+ * already reached is a star they found; either taken away in the middle
+ * would cost them the whole way there.
+ */
+export function anotherSignal(dark: DarkListening, sounded: boolean): DarkListening | null {
+  if (dark.found || sounded || dark.at + 1 >= dark.stations.length) return null
+  return { ...dark, at: dark.at + 1 }
 }
 
 /**

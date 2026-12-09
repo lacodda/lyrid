@@ -614,11 +614,63 @@ Needs a session. [The economy](/lyrid/concepts/the-economy/): the light and rese
 }
 ```
 
-`earned` is light the ledger paid, or research fulfilled contracts paid; `spent` is what the purchases cost. Neither is stored: both are read on every request, after settling any contract fulfilled since it was last looked at. `items` lists every item in the catalogue's order - `scanner`, `engine_1`, `engine_2`, `antenna`, `hold_1`, `hold_2`, `era_lens`, `time_machine`. `reach` is the routes the drive reaches from a star and `contracts_per_day` how many contracts a day's board holds. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
+`earned` is light the ledger paid, or research fulfilled contracts paid; `spent` is what the purchases cost and, for light, the looks through the telescope. Neither is stored: both are read on every request, after settling any contract fulfilled since it was last looked at. `items` lists every item in the catalogue's order - `scanner`, `engine_1`, `engine_2`, `antenna`, `hold_1`, `hold_2`, `probe_1`, `probe_2`, `era_lens`, `time_machine`. `reach` is the routes the drive reaches from a star and `contracts_per_day` how many contracts a day's board holds. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
 
 ## `POST /api/me/economy/purchases`
 
-Needs a session. Buys an item: `{"item": "scanner"}`. Answers with the economy after it, as `GET` does. Refused with `400` for a name that is not in the catalogue, and with `409`: `no_ship` as for `GET`, `already_owned` (an item is bought once), `needs_earlier` (the second stage of the engine or the hold waits for the first), `light_short` or `research_short` (the balance of the item's currency is less than its price). A refused purchase spends nothing.
+Needs a session. Buys an item: `{"item": "scanner"}`. Answers with the economy after it, as `GET` does. Refused with `400` for a name that is not in the catalogue, and with `409`: `no_ship` as for `GET`, `already_owned` (an item is bought once), `needs_earlier` (the second stage of the engine, the hold or the probe bay waits for the first), `light_short` or `research_short` (the balance of the item's currency is less than its price). A refused purchase spends nothing.
+
+## `GET /api/me/telescope`
+
+Needs a session. [The telescope](/lyrid/concepts/far-instruments/#the-telescope): what a look costs in light, how far around its middle it reaches in layout units, and every field looked at, oldest first.
+
+```json
+{
+  "price": 100,
+  "field": 120,
+  "looks": [
+    { "x": 400.5, "y": 299.47, "threads": [[388.1, 310.2, 431.0, 296.4]], "looked_at": "2026-12-09T18:33:45Z" }
+  ]
+}
+```
+
+`threads` are `[x, y, x, y]` each: at most sixty, the strongest between the forty brightest stars of the field, strongest first. They carry no ids, because the telescope names nobody. A look whose star is not on the sky on show is left out. Refused with `409` (`no_ship`) when the profile is not in the exploration mode or its expedition has not begun.
+
+## `POST /api/me/telescope/looks`
+
+Needs a session. Looks at a place on the sky, `{"x": 400, "y": 300}`, and pays for it. The field is centred on the star nearest to the place. Answers with the look, as it stands among `looks`. Refused with `409`: `no_ship` as for `GET`, `nothing_there` when there is no star within a field of the place, `seen_already` when a field looked at before covers nearly the same stars (the middles closer than half a field), and `light_short`. A refused look costs nothing.
+
+## `GET /api/me/probes`
+
+Needs a session. [The probes](/lyrid/concepts/far-instruments/#probes): how many the bay sends at once, the four latest, newest first, and every star any probe has read, in the order they were read.
+
+```json
+{
+  "bays": 1,
+  "probes": [
+    { "id": 2, "x": -299.36, "y": 400.75, "launched_at": "2026-12-09T15:07:00Z", "reads": 8, "read": 3, "next_at": "2026-12-09T19:07:00Z", "back_at": "2026-12-09T23:07:00Z" }
+  ],
+  "readings": [
+    { "id": 3120, "mbid": "…", "name": "Clannad", "x": -171.4, "y": -14.7, "probe": 2, "read_at": "2026-12-09T17:07:00Z" }
+  ]
+}
+```
+
+`reads` is how many stars a probe set out to read and `read` how many it has; `next_at` is `null` once it is back. Nothing runs between requests: the answer is worked out from the moment of launch. A probe's `x` and `y` are `null` when the sky on show does not hold the star it was aimed at. Refused with `409` (`no_ship`) as the telescope is.
+
+## `POST /api/me/probes`
+
+Needs a session. Sends a probe to the star nearest to a place, `{"x": -300, "y": 400}`. Answers with the probes after it, as `GET` does. Refused with `409`: `no_ship`, `no_probe` when the ship has no probe bay, `probes_out` when every probe it can send is out, `nothing_there`, and `nothing_to_read` when that star and all its neighbours are heard or read already.
+
+## `GET /api/me/signal`
+
+Needs a session. [The radio from the dark](/lyrid/concepts/far-instruments/#the-radio-from-the-dark): a random playable star of a sector this person has no thread into, and up to four behind it for when its channel will not play. A different answer every time, and nothing of it is kept. The stars are shaped as in a radio, and the list is empty when nothing unheard is left to play.
+
+```json
+{ "stars": [{ "id": 5512, "mbid": "…", "name": "…", "x": -516.2, "y": 610.4, "uploads": "UU…" }] }
+```
+
+Refused with `409`: `no_ship`, and `no_antenna` when the ship does not carry one.
 
 ## `PUT /api/me/openings/{mbid}`
 
@@ -742,7 +794,8 @@ heard_shown       home_flown        youth_shown
 lastfm_brought    letter_asked      changes_opened
 mode_chosen       star_opened       expedition_begun
 contract_done     ship_flown        blind_jumped
-item_bought
+item_bought       telescope_looked  probe_sent
+dark_heard        dark_found
 ```
 
 A name outside the list answers `404`. The list is what stops a client

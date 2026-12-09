@@ -15,7 +15,7 @@ the sky.
 
 ## Where it stands
 
-The ship is a mint diamond on the sky, at a star. Its panel, in the left column
+The ship is a mint diamond on the sky, at a star. Its panel, above the compass
 (in the menu on a phone), says which star, and **To the ship** shows it.
 
 Around the ship the sky is lit, as it is around a star you have opened: the
@@ -47,9 +47,16 @@ ship has.
 ## Upgrades
 
 **Upgrades** on the panel is where light is spent: the engine, a scanner that
-reads a star's sound, an antenna for the signal of the day and a hold that
-carries more contracts. The panel shows the light there is to spend.
+reads a star's sound, an antenna for the signal of the day, a bay for probes and
+a hold that carries more contracts. The panel shows the light there is to spend.
 [The economy](/lyrid/concepts/the-economy/) has the catalogue.
+
+## Seeing further
+
+**Telescope** on the panel raises the telescope, which shows the shape of a
+distant region for light, and sends the probes, which read a sector by name while
+you are away. The antenna picks up a radio from the dark. They are told of in
+[Instruments that see far](/lyrid/concepts/far-instruments/).
 
 ## Fuel
 

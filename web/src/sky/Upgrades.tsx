@@ -37,6 +37,10 @@ function nameOf(item: Item, t: Translate): string {
       return t('upgrades.engine2')
     case 'antenna':
       return t('upgrades.antenna')
+    case 'probe_1':
+      return t('upgrades.probe1')
+    case 'probe_2':
+      return t('upgrades.probe2')
     case 'hold_1':
       return t('upgrades.hold1')
     case 'hold_2':
@@ -58,6 +62,10 @@ function whatOf(item: Item, t: Translate): string {
       return t('upgrades.engineWhat')
     case 'antenna':
       return t('upgrades.antennaWhat')
+    case 'probe_1':
+      return t('upgrades.probeWhat')
+    case 'probe_2':
+      return t('upgrades.probeMoreWhat')
     case 'hold_1':
     case 'hold_2':
       return t('upgrades.holdWhat')

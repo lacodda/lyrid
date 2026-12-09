@@ -8,11 +8,14 @@
  * for everybody, and a sky laid out again lights the same stars in their new
  * places with nothing stored and nothing to migrate.
  *
- * A star is in one of four states, and the rest of the interface asks this file
+ * A star is in one of five states, and the rest of the interface asks this file
  * which: **open**, because the person listened to it; **lit**, near enough to an
  * open star to be seen and reached; an **echo**, one of the closest unheard stars
- * of an open one, marked wherever it is; or **dark**, a grey silhouette with no
- * name that cannot be picked.
+ * of an open one, marked wherever it is; **read**, because a probe brought back
+ * its name; or **dark**, a grey silhouette with no name that cannot be picked.
+ * Where the telescope has looked the dark is thinner: silhouettes show more of
+ * themselves and the region has its name, and no star there is any more open
+ * for it (ADR 0036).
  */
 
 import type { Label } from './labels'
@@ -65,6 +68,12 @@ export const LIGHT_RADIUS = 14
 export const READABLE = 0.5
 
 /**
+ * How lit a field is where the telescope has looked: enough to see what the
+ * stars there weigh and lean to, and under `READABLE`, so none can be picked.
+ */
+export const GLIMPSED = 0.4
+
+/**
  * The dimmest an open star is drawn. The sky's brightness is how many people
  * listen, and most of what someone finds for themselves is dim by that measure:
  * in their own sky it is a star they lit, and it has to read as one from afar.
@@ -84,6 +93,26 @@ export interface ShipLight {
   y: number
   routes: readonly Place[]
 }
+
+/** A star a probe has read: its name is known, and it has not been heard. */
+export interface ReadStar {
+  id: number
+  name: string
+  x: number
+  y: number
+  /** RFC 3339. */
+  read_at: string
+}
+
+/** What the far instruments add to the fog: fields looked at, and stars read (ADR 0036). */
+export interface FarSight {
+  /** How far around its middle a look reaches, in layout units. */
+  field: number
+  looks: readonly { x: number; y: number; threads: readonly (readonly [number, number, number, number])[] }[]
+  readings: readonly ReadStar[]
+}
+
+const NO_FAR_SIGHT: FarSight = { field: 0, looks: [], readings: [] }
 
 /** One person's fog over one sky, ready for the renderer and the interface. */
 export interface Fog {
@@ -107,9 +136,22 @@ export interface Fog {
   charted: ReadonlySet<number>
   /** The routes from where the ship stands, by star; empty without a ship. */
   routes: ReadonlyMap<number, Place>
+  /** The middles of the fields the telescope has shown, and how far each reaches. */
+  seen: readonly { x: number; y: number }[]
+  field: number
+  /** The threads of those fields, as (x, y) pairs, two to a thread. */
+  threads: Float32Array
+  /**
+   * The stars those threads join, as the field's own quadruples, drawn whatever
+   * the zoom: from afar the sky holds only its brightest stars, and the threads
+   * of a distant field would hang over nothing.
+   */
+  hubs: Float32Array
+  /** The stars probes have read that are still unheard. */
+  read: ReadonlyMap<number, ReadStar>
 }
 
-export function buildFog(sky: Sky, personal: PersonalSky, ship: ShipLight | null = null): Fog {
+export function buildFog(sky: Sky, personal: PersonalSky, ship: ShipLight | null = null, far: FarSight = NO_FAR_SIGHT): Fog {
   const span = Math.max(sky.max_x - sky.min_x, sky.max_y - sky.min_y)
   const side = COVERAGE_SIDE
   const fog = {
@@ -121,7 +163,8 @@ export function buildFog(sky: Sky, personal: PersonalSky, ship: ShipLight | null
   }
   // The lamp is light like an open star's, and only light: it charts no
   // region and names nothing, so it is painted and kept out of `charted`.
-  paint(fog, ship ? [...personal.opened, ship] : personal.opened)
+  paint(fog, ship ? [...personal.opened, ship] : personal.opened, LIGHT_RADIUS, 1)
+  paint(fog, far.looks, far.field, GLIMPSED)
 
   const packed = new Float32Array(personal.opened.length * STRIDE)
   const charted = new Set<number>()
@@ -142,39 +185,67 @@ export function buildFog(sky: Sky, personal: PersonalSky, ship: ShipLight | null
     }
   }
 
+  const opened = new Map(personal.opened.map(star => [star.artistId, star]))
   return {
     ...fog,
     packed,
     echoPoints: personal.echoes.map(({ x, y }) => ({ x, y })),
-    opened: new Map(personal.opened.map(star => [star.artistId, star])),
+    opened,
     brightest: [...personal.opened].sort((a, b) => b.brightness - a.brightness || a.artistId - b.artistId),
     echoes: new Map(personal.echoes.map(echo => [echo.artistId, echo])),
     echoesOf,
     charted,
     routes: new Map((ship?.routes ?? []).map(route => [route.artistId, route])),
+    seen: far.looks.map(({ x, y }) => ({ x, y })),
+    field: far.field,
+    threads: new Float32Array(far.looks.flatMap(look => look.threads.flat())),
+    hubs: hubsOf(far),
+    // Heard since, it is an open star like any other.
+    read: new Map(far.readings.filter(star => !opened.has(star.id)).map(star => [star.id, star])),
   }
+}
+
+/**
+ * How bright the stars of a field are drawn, all alike: a look shows where they
+ * are, not which is whose. The most there is, because half lit it comes to a
+ * grey point of some six pixels, and anything less was lost among its threads.
+ */
+const HUB_BRIGHTNESS = 1
+
+/** Every star the threads of the looks end at, once. */
+function hubsOf(far: FarSight): Float32Array {
+  const ends = new Map<string, readonly [number, number]>()
+  for (const look of far.looks) {
+    for (const [fromX, fromY, toX, toY] of look.threads) {
+      ends.set(`${String(fromX)},${String(fromY)}`, [fromX, fromY])
+      ends.set(`${String(toX)},${String(toY)}`, [toX, toY])
+    }
+  }
+  return new Float32Array([...ends.values()].flatMap(([x, y]) => [x, y, HUB_BRIGHTNESS, 0]))
 }
 
 type Coverage = Pick<Fog, 'coverage' | 'side' | 'originX' | 'originY' | 'span'>
 
 /**
- * Lays each open star's light into the texture.
+ * Lays light into the texture around each place: an open star's or the ship's
+ * lamp at its full strength, a field the telescope has shown at a part of it.
  *
  * The strongest light wins rather than light adding up: two stars side by side
  * are not twice as lit, and a sum would show every dense neighbourhood as a
  * hard white blob. One kernel, worked out once, stamped per star: a long history
  * is tens of thousands of stars and this runs each time one opens.
  */
-function paint(fog: Coverage, stars: readonly { x: number; y: number }[]): void {
+function paint(fog: Coverage, stars: readonly { x: number; y: number }[], within: number, strength: number): void {
+  if (stars.length === 0 || within <= 0) return
   const { coverage, side, originX, originY, span } = fog
   const perUnit = side / span
-  const radius = LIGHT_RADIUS * perUnit
+  const radius = within * perUnit
   const reach = Math.ceil(radius)
   const width = reach * 2 + 1
   const kernel = new Uint8Array(width * width)
   for (let dy = -reach; dy <= reach; dy++) {
     for (let dx = -reach; dx <= reach; dx++) {
-      kernel[(dy + reach) * width + dx + reach] = Math.round(255 * falloff(Math.hypot(dx, dy) / radius))
+      kernel[(dy + reach) * width + dx + reach] = Math.round(255 * strength * falloff(Math.hypot(dx, dy) / radius))
     }
   }
 
@@ -232,25 +303,33 @@ export function chartedAt(fog: Pick<Fog, 'originX' | 'originY' | 'charted'>, x: 
   return false
 }
 
+/** Whether the telescope has shown the field a place is in. */
+export function seenAt(fog: Pick<Fog, 'seen' | 'field'>, x: number, y: number): boolean {
+  return fog.seen.some(look => Math.hypot(look.x - x, look.y - y) <= fog.field)
+}
+
 /**
- * The names on the sky, as this person may read them.
+ * The names on the sky, as this person may read them: where they have been, and
+ * where the telescope has looked.
  *
  * A region nobody has been to keeps its place and loses its name: a genre reads
  * "uncharted" where it would be lettered, so the dark still has a geography. A
  * style is a detail inside a place someone has not been, and is not written.
  */
-export function chartLabels(labels: readonly Label[], fog: Pick<Fog, 'originX' | 'originY' | 'charted'>, uncharted: string): Label[] {
+export function chartLabels(labels: readonly Label[], fog: Pick<Fog, 'originX' | 'originY' | 'charted' | 'seen' | 'field'>, uncharted: string): Label[] {
   const shown: Label[] = []
   for (const label of labels) {
-    if (chartedAt(fog, label.x, label.y)) shown.push(label)
+    if (chartedAt(fog, label.x, label.y) || seenAt(fog, label.x, label.y)) shown.push(label)
     else if (label.kind === 'genre') shown.push({ ...label, name: uncharted })
   }
   return shown
 }
 
-/** A name of an open star, placed on the screen, in device pixels from the top-left. */
+/** A name of an open star or of one a probe has read, placed on the screen, in device pixels from the top-left. */
 export interface PlacedName {
   name: string
+  /** Whether the star is open, rather than only read. */
+  open: boolean
   x: number
   y: number
 }
@@ -260,16 +339,15 @@ const MOST_NAMES = 24
 const MOST_TRIED = 300
 
 /**
- * The names of the open stars that fit on the screen, brightest first, none
- * overlapping.
+ * The names of the open stars that fit on the screen, brightest first, and after
+ * them those a probe has read, none overlapping.
  *
- * Only the stars someone opened have a name on the sky, which is most of what
- * makes it theirs. Runs per frame, so the search stops early: the first two dozen
+ * Only these have a name on the sky, which is most of what makes it theirs. Runs per frame, so the search stops early: the first two dozen
  * that fit are as good as any, and a long history must not be measured star by
  * star. `measure` is a parameter so this can be tested without a canvas.
  */
 export function placeOpenNames(
-  fog: Pick<Fog, 'brightest'>,
+  fog: Pick<Fog, 'brightest' | 'read'>,
   camera: Camera,
   viewport: { width: number; height: number },
   measure: (name: string) => number,
@@ -280,25 +358,28 @@ export function placeOpenNames(
   // Beside the star rather than on it, the way a chart letters one.
   const gap = lineHeight * 0.7
   let tried = 0
-  for (const star of fog.brightest) {
+  // False once there is no room for another, or no point in trying one.
+  const place = (star: { name: string; x: number; y: number }, open: boolean): boolean => {
     const x = viewport.width / 2 + (star.x - camera.x) * camera.scale
     const y = viewport.height / 2 - (star.y - camera.y) * camera.scale
-    if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) continue
+    if (x < 0 || y < 0 || x > viewport.width || y > viewport.height) return true
     tried += 1
-    if (tried > MOST_TRIED) break
+    if (tried > MOST_TRIED) return false
     const box = { left: x, top: y - lineHeight / 2, right: x + gap + measure(star.name), bottom: y + lineHeight / 2 }
-    if (box.right > viewport.width || box.top < 0 || box.bottom > viewport.height) continue
-    if (boxes.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue
+    if (box.right > viewport.width || box.top < 0 || box.bottom > viewport.height) return true
+    if (boxes.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) return true
     boxes.push(box)
-    placed.push({ name: star.name, x: x + gap, y })
-    if (placed.length >= MOST_NAMES) break
+    placed.push({ name: star.name, open, x: x + gap, y })
+    return placed.length < MOST_NAMES
   }
+  for (const star of fog.brightest) if (!place(star, true)) return placed
+  for (const star of fog.read.values()) if (!place(star, false)) return placed
   return placed
 }
 
 /** What the star under a click is, in the fog. */
 export function pickInFog(
-  fog: Pick<Fog, 'coverage' | 'side' | 'originX' | 'originY' | 'span' | 'opened' | 'echoes' | 'routes'>,
+  fog: Pick<Fog, 'coverage' | 'side' | 'originX' | 'originY' | 'span' | 'opened' | 'echoes' | 'routes' | 'read'>,
   field: readonly Star[],
   at: { x: number; y: number },
   radius: number
@@ -321,6 +402,9 @@ export function pickInFog(
   for (const echo of fog.echoes.values()) consider({ artistId: echo.artistId, x: echo.x, y: echo.y, brightness: 0, year: 0 })
   // And so are the ship's routes: they are drawn from it to wherever they lead.
   for (const route of fog.routes.values()) consider({ ...route, brightness: 0, year: 0 })
+  // And what a probe has read: a name on the sky with no card behind it would
+  // be a tease.
+  for (const star of fog.read.values()) consider({ artistId: star.id, x: star.x, y: star.y, brightness: 0, year: 0 })
 
   // A silhouette in the dark is not there to be read: that it is the only way
   // to learn a dark star's name is the fog.
@@ -338,25 +422,34 @@ export interface FogListed {
   name: string | null
   /** For an echo, the name of a star that reflects it. */
   echoOf: string | null
+  /** Known from a probe, and not heard. */
+  read: boolean
 }
 
-/** How many open stars and how many echoes the list carries. */
+/** How many open stars, stars read by a probe, and echoes the list carries. */
 const LIST_OPEN = 12
+const LIST_READ = 8
 const LIST_ECHOES = 4
 
 /**
- * What can be listed of the view: the open stars, brightest first, and then the
- * echoes, which are the next step from them and the keyboard's way to reach one.
+ * What can be listed of the view: the open stars, brightest first, then what a
+ * probe has read there, and then the echoes, which are the next step from the
+ * open ones and the keyboard's way to reach one.
  */
-export function listInFog(fog: Pick<Fog, 'opened' | 'echoes'>, view: Bounds): FogListed[] {
+export function listInFog(fog: Pick<Fog, 'opened' | 'echoes' | 'read'>, view: Bounds): FogListed[] {
   const inside = (star: { x: number; y: number }) => star.x >= view.minX && star.x <= view.maxX && star.y >= view.minY && star.y <= view.maxY
   const open = [...fog.opened.values()]
     .filter(inside)
     .sort((a, b) => b.brightness - a.brightness || a.artistId - b.artistId)
     .slice(0, LIST_OPEN)
-    .map<FogListed>(star => ({ id: star.artistId, x: star.x, y: star.y, name: star.name, echoOf: null }))
-  const echoes = [...fog.echoes.values()]
+    .map<FogListed>(star => ({ id: star.artistId, x: star.x, y: star.y, name: star.name, echoOf: null, read: false }))
+  const read = [...fog.read.values()]
     .filter(inside)
+    .slice(0, LIST_READ)
+    .map<FogListed>(star => ({ id: star.id, x: star.x, y: star.y, name: star.name, echoOf: null, read: true }))
+  const echoes = [...fog.echoes.values()]
+    // An echo a probe has read is listed by its name, not as a silhouette.
+    .filter(echo => inside(echo) && !fog.read.has(echo.artistId))
     .sort((a, b) => a.artistId - b.artistId)
     .slice(0, LIST_ECHOES)
     .map<FogListed>(echo => ({
@@ -365,6 +458,7 @@ export function listInFog(fog: Pick<Fog, 'opened' | 'echoes'>, view: Bounds): Fo
       y: echo.y,
       name: null,
       echoOf: echo.of.map(id => fog.opened.get(id)?.name).find(name => name !== undefined) ?? null,
+      read: false,
     }))
-  return [...open, ...echoes]
+  return [...open, ...read, ...echoes]
 }

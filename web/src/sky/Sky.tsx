@@ -56,6 +56,15 @@ export interface ShipOnSky extends ShipLayer {
   arrival: 'glide' | 'jump'
 }
 
+/** Where an instrument is pointed, as the sky draws it. */
+export interface Reticle {
+  /** CSS pixels from the middle of the window. */
+  dx: number
+  dy: number
+  /** How far around it the instrument reaches, in layout units. */
+  radius: number
+}
+
 interface Props {
   onState?: (state: SkyState) => void
   onPick?: (star: Star | null) => void
@@ -90,6 +99,8 @@ interface Props {
   fog?: Fog | null
   /** This person's ship, in the mode that has one, once the expedition has begun. */
   ship?: ShipOnSky | null
+  /** The telescope's reticle, while it is raised. */
+  reticle?: Reticle | null
   /**
    * Handed the sky's extent and its level-0 stars once they have loaded, for
    * whatever draws the sky small — the minimap. Handed over rather than
@@ -105,7 +116,7 @@ interface Props {
  * entirely. A component that re-rendered per frame would spend more time in
  * reconciliation than in drawing.
  */
-export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, ship, onOverview }: Props) {
+export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, ship, reticle, onOverview }: Props) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // Names are text, and text on a WebGL canvas means a glyph atlas; a 2D
@@ -148,6 +159,10 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
   useEffect(() => {
     labelsRef.current = labels ?? []
   }, [labels])
+  const reticleRef = useRef<Reticle | null>(null)
+  useEffect(() => {
+    reticleRef.current = reticle ?? null
+  }, [reticle])
   // The route is uploaded when it changes, not per frame; the loop picks up a
   // pending one on its next frame, once the renderer exists.
   const pendingRoute = useRef<readonly { x: number; y: number }[] | null>(null)
@@ -354,7 +369,7 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
               shipFrame
             )
             if (names && context) {
-              drawNames(context, names, sky, camera.current, canvas.width, labelsRef.current, fogRef.current)
+              drawNames(context, names, sky, camera.current, canvas.width, labelsRef.current, fogRef.current, reticleRef.current)
             }
             // Read while the frame is still in the colour buffer: after this
             // callback returns, the browser is free to discard it.
@@ -559,16 +574,44 @@ function drawNames(
   camera: Camera,
   starWidth: number,
   labels: readonly Label[],
-  fog: Fog | null
+  fog: Fog | null,
+  reticle: Reticle | null
 ): void {
   context.clearRect(0, 0, names.width, names.height)
   if (starWidth === 0) return
   const ratio = names.width / starWidth
   drawRegionNames(context, names, sky, camera, starWidth, labels, ratio)
   if (fog) drawOpenNames(context, names, camera, fog, ratio)
+  if (reticle) drawReticle(context, names, reticle, camera.scale * ratio)
 }
 
-/** The names of the stars someone opened: the part of the sky that is theirs. */
+/**
+ * The telescope's reticle: a ring the size of the field a look would show, and
+ * a cross in the middle of it. It stands still on the screen while the sky moves
+ * under it, which is how the telescope is aimed.
+ */
+function drawReticle(context: CanvasRenderingContext2D, names: HTMLCanvasElement, reticle: Reticle, scale: number): void {
+  const pixel = names.width / names.clientWidth
+  const x = names.width / 2 + reticle.dx * pixel
+  const y = names.height / 2 + reticle.dy * pixel
+  const cross = 7 * pixel
+  context.save()
+  context.strokeStyle = 'rgba(189, 168, 250, 0.9)'
+  context.lineWidth = 1.5 * pixel
+  context.beginPath()
+  context.moveTo(x - cross, y)
+  context.lineTo(x + cross, y)
+  context.moveTo(x, y - cross)
+  context.lineTo(x, y + cross)
+  context.stroke()
+  context.setLineDash([6 * pixel, 6 * pixel])
+  context.beginPath()
+  context.arc(x, y, reticle.radius * scale, 0, Math.PI * 2)
+  context.stroke()
+  context.restore()
+}
+
+/** The names of the stars someone opened, and fainter those a probe has read: the part of the sky that is theirs. */
 function drawOpenNames(context: CanvasRenderingContext2D, names: HTMLCanvasElement, camera: Camera, fog: Fog, ratio: number): void {
   const size = Math.round(11 * (names.width / names.clientWidth))
   context.font = `500 ${String(size)}px system-ui, sans-serif`
@@ -582,11 +625,11 @@ function drawOpenNames(context: CanvasRenderingContext2D, names: HTMLCanvasEleme
     name => context.measureText(name).width,
     size * 1.4
   )
-  for (const { name, x, y } of placed) {
+  for (const { name, open, x, y } of placed) {
     context.lineWidth = size * 0.3
     context.strokeStyle = 'rgba(7, 8, 13, 0.85)'
     context.strokeText(name, x, y)
-    context.fillStyle = 'rgba(230, 234, 242, 0.9)'
+    context.fillStyle = open ? 'rgba(230, 234, 242, 0.9)' : 'rgba(189, 168, 250, 0.85)'
     context.fillText(name, x, y)
   }
 }

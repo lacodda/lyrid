@@ -154,6 +154,24 @@ to spend.
 | `economy_unreadable` | 500 | the light and research could not be read |
 | `purchase_not_made` | 500 | it could not be bought |
 
+### The far instruments
+
+`no_ship` above refuses these as well, and `light_short` a look through the
+telescope.
+
+| Code | Status | Phrase |
+| --- | --- | --- |
+| `nothing_there` | 409 | there is no star near where that points |
+| `seen_already` | 409 | the telescope has looked there already |
+| `no_probe` | 409 | the ship carries no probe bay |
+| `probes_out` | 409 | every probe the bay can send is out |
+| `nothing_to_read` | 409 | there is nothing left in that sector for a probe to read |
+| `no_antenna` | 409 | the ship carries no antenna |
+| `telescope_unreadable` | 500 | what the telescope has seen could not be read |
+| `look_not_taken` | 500 | the look could not be taken |
+| `probes_unreadable` | 500 | the probes could not be read |
+| `probe_not_sent` | 500 | the probe could not be sent |
+
 ### Listening
 
 | Code | Status | Phrase |

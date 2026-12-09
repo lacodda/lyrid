@@ -81,7 +81,7 @@ export function NearbyStars({ visible, onPick, fog, className }: Props) {
             x: star.x,
             y: star.y,
             name: star.name ?? (star.echoOf === null ? t('fog.echo') : t('fog.echoOf', { name: star.echoOf })),
-            comment: null,
+            comment: star.read ? t('fog.read') : null,
           }))
         : null,
     [fog, key, t]

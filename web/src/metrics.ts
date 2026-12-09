@@ -41,6 +41,10 @@ export type Mechanic =
   | 'ship_flown'
   | 'blind_jumped'
   | 'item_bought'
+  | 'telescope_looked'
+  | 'probe_sent'
+  | 'dark_heard'
+  | 'dark_found'
 
 /**
  * Counts one use.

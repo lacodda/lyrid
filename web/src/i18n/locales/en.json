@@ -210,7 +210,7 @@
       "lastfm": "If you bring a Last.fm file: the listens it names.",
       "lastfmBody": "When each was, and the artist if lyrid can place them; the track's name only to tell one scrobble from another, folded into an id and not kept. The file itself is read and dropped. You can forget everything a file brought at any time.",
       "opened": "The stars you opened here, in the exploration mode.",
-      "openedBody": "Which stars (their MusicBrainz ids), when, and whether you played them or followed a link out. The star your expedition set out from and its contracts. Your ship’s log: where each flight set off from and came out, how it came out, the fuel it burnt and when. What you bought with light and research, the price and when; the balances themselves are not kept, they are counted. Nothing for the creative mode, which has no progress to keep.",
+      "openedBody": "Which stars (their MusicBrainz ids), when, and whether you played them or followed a link out. The star your expedition set out from and its contracts. Your ship’s log: where each flight set off from and came out, how it came out, the fuel it burnt and when. Where you pointed the telescope, what each look cost and when; where you sent each probe, when, and the stars it set out to read. What you bought with light and research, the price and when; the balances themselves are not kept, they are counted. Nothing for the creative mode, which has no progress to keep.",
       "born": "If you give it: the year you were born.",
       "bornBody": "Only the year. It becomes the six years you were fifteen to twenty, and the sky is asked about those years, not about you.",
       "letter": "If you ask for the weekly letter: that you asked, and in which language.",
@@ -299,7 +299,23 @@
     "unplayable": "This channel does not play outside YouTube.",
     "lost": "The radio lost YouTube: several stars in a row would not play.",
     "signalLocked": "Signal of the day · antenna",
-    "needsAntenna": "The ship needs an antenna to pick up the signal"
+    "needsAntenna": "The ship needs an antenna to pick up the signal",
+    "dark": "Radio from the dark",
+    "noDark": "Nothing unheard is left out there to pick up.",
+    "another": "Another signal from the dark",
+    "strength": "Signal strength: {{bars}} of {{full}}",
+    "walk": "Move the sky that way. The closer you come, the louder it plays.",
+    "reached": "You have reached it. Keep listening: thirty seconds light the star.",
+    "bearing": {
+      "n": "from the north",
+      "ne": "from the north-east",
+      "e": "from the east",
+      "se": "from the south-east",
+      "s": "from the south",
+      "sw": "from the south-west",
+      "w": "from the west",
+      "nw": "from the north-west"
+    }
   },
   "compare": {
     "title": "{{a}} and {{b}}",
@@ -635,7 +651,9 @@
     "echoOf": "An echo of {{name}}",
     "echoes": "Echoes · unexplored",
     "followEcho": "follow echo →",
-    "nearbyEmpty": "Nothing is lit in this part of the sky."
+    "nearbyEmpty": "Nothing is lit in this part of the sky.",
+    "read": "read by a probe, not heard yet",
+    "readOn": "Your probe read it on {{date}}"
   },
   "expedition": {
     "askTitle": "Name an artist you love",
@@ -715,7 +733,39 @@
     "light": "{{number}} light",
     "reach_one": "{{count}} route from a star",
     "reach_other": "{{count}} routes from a star",
-    "upgrades": "Upgrades"
+    "upgrades": "Upgrades",
+    "telescope": "Telescope",
+    "probeOut": "probe: {{read}} of {{reads}} read",
+    "probeReady": "probe ready"
+  },
+  "far": {
+    "heading": "Telescope and probes",
+    "close": "Put the telescope away",
+    "aim": "Move the sky until the ring is over the dark you want to know.",
+    "look": "Look · {{number}} light",
+    "lookLabel": "Look through the telescope for {{number}} light",
+    "looking": "Looking…",
+    "seen": "You have looked here already.",
+    "short": "{{number}} more light for a look.",
+    "shown": "In the field: {{names}}.",
+    "shownNameless": "No name is written here. The threads show which stars keep together.",
+    "lookFailed": "The telescope did not look. Try again.",
+    "send": "Send a probe",
+    "sending": "Sending…",
+    "probeLocked": "Probe · bay",
+    "needsBay": "The ship needs a probe bay to send one",
+    "allOut": "Every probe is out. The first is back in {{time}}.",
+    "sent_one": "The probe is on its way: {{count}} star to read, in an hour.",
+    "sent_other": "The probe is on its way: {{count}} stars to read, one an hour. It goes on while you are away.",
+    "sendFailed": "The probe was not sent. Try again.",
+    "probes": "Probes",
+    "reading": "{{read}} of {{reads}} read, the next in {{time}}",
+    "back_one": "Back: {{count}} star read",
+    "back_other": "Back: {{count}} stars read",
+    "show": "Show",
+    "ringName": "Read by your probe",
+    "hours": "{{hours}} h {{minutes}} min",
+    "minutes": "{{minutes}} min"
   },
   "upgrades": {
     "title": "Upgrades",
@@ -739,13 +789,17 @@
     "engine1": "Engine",
     "engine2": "Engine, second stage",
     "antenna": "Antenna",
+    "probe1": "Probe bay",
+    "probe2": "Probe bay, second stage",
     "hold1": "Hold",
     "hold2": "Hold, second stage",
     "eraLens": "Era lens",
     "timeMachine": "Time machine",
     "scannerWhat": "Reads a star's sound on its card: energy, tempo, mood.",
     "engineWhat": "Four more routes from every star the ship stands at.",
-    "antennaWhat": "Picks up the signal of the day: a faint star out in the dark, a new one every day.",
+    "antennaWhat": "Picks up the signal of the day, and the radio from the dark: a faint star in a sector you have no thread into.",
+    "probeWhat": "Sends a probe to a sector. It names a star an hour, eight at most, while you are away.",
+    "probeMoreWhat": "Keeps a second probe out at the same time.",
     "holdWhat": "Carries one more contract on the day's board.",
     "eraLensWhat": "Colours the sky by the decade each act began.",
     "timeMachineWhat": "Shows the sky as it was in any year."
@@ -841,6 +895,16 @@
     "light_short": "not enough light for that yet - listening gathers it",
     "research_short": "not enough research for that yet - contracts pay it",
     "economy_unreadable": "the light and research could not be read - try again",
-    "purchase_not_made": "it could not be bought - try again"
+    "purchase_not_made": "it could not be bought - try again",
+    "nothing_there": "there is no star near where that points - move over the sky and try again",
+    "seen_already": "the telescope has looked there already",
+    "no_probe": "the ship carries no probe bay yet",
+    "probes_out": "every probe the bay can send is out",
+    "nothing_to_read": "everything in that sector is heard or read already",
+    "no_antenna": "the ship carries no antenna yet",
+    "telescope_unreadable": "what the telescope has seen could not be read - try again",
+    "look_not_taken": "the telescope could not look - try again",
+    "probes_unreadable": "the probes could not be read - try again",
+    "probe_not_sent": "the probe could not be sent - try again"
   }
 }

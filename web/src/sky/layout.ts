@@ -90,7 +90,16 @@ export interface Room {
   width: number
   height: number
   column: { top: number; right: number; bottom: number }
+  /** What a panel against the right edge takes of a short window, when one stands there. */
+  aside?: number
 }
+
+/**
+ * The raised telescope's panel on a short window: 256 pixels, its margin from
+ * the edge and the gap beside it. On the right, across the sky from the column,
+ * because a player in the column leaves nothing under it there.
+ */
+export const FAR_ASIDE = 256 + 2 * 16
 
 /**
  * Where a sheet sits in an arrangement that has them.
@@ -156,4 +165,27 @@ export function aimInto(
   // Layout `y` grows upward and screen `y` downward: a star above the middle
   // of the window is one the camera sits below. `x` grows the same way in both.
   return { x: star.x + across * perPixel, y: star.y - down * perPixel, scale }
+}
+
+/**
+ * The middle of the sky left clear, in CSS pixels from the middle of the
+ * window: where the instruments that point at a place point.
+ *
+ * On a wide window that is the middle of the window, the place the compass
+ * names. On a phone the column of pieces stands over a good part of the sky, and
+ * the middle of the window may be under it.
+ */
+export function clearMiddle(layout: Layout, room: Room): { dx: number; dy: number } {
+  if (layout === 'narrow') return { dx: 0, dy: room.column.bottom / 2 }
+  if (layout === 'short') return { dx: (room.column.right - (room.aside ?? 0)) / 2, dy: 0 }
+  return { dx: 0, dy: 0 }
+}
+
+/** The place on the sky under that middle. */
+export function pointedAt(layout: Layout, room: Room, now: { visible: Bounds; view: View }): { x: number; y: number } {
+  const { dx, dy } = clearMiddle(layout, room)
+  if (room.height <= 0) return { x: now.view.x, y: now.view.y }
+  const perPixel = (now.visible.maxY - now.visible.minY) / room.height
+  // Screen `y` grows downward and the sky's upward.
+  return { x: now.view.x + dx * perPixel, y: now.view.y - dy * perPixel }
 }

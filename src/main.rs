@@ -6,6 +6,7 @@ mod canon;
 mod config;
 mod economy;
 mod expedition;
+mod far;
 mod feed;
 mod fog;
 mod import;
@@ -268,6 +269,7 @@ async fn serve(config: &config::Config) -> Result<()> {
         public_url: config.public_url.clone(),
         mailer,
         dial,
+        shapes: far::Shapes::default(),
         listenbrainz,
     };
 

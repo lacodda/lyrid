@@ -31,6 +31,9 @@ pub struct AppState {
     /// The playable stars of the current layout, read once and shared by the
     /// radio and the signal.
     pub dial: crate::api::listening::Dial,
+    /// The shapes of the fields telescopes have looked at on the current
+    /// layout, which are the same for everybody.
+    pub shapes: crate::far::Shapes,
     /// Where linked accounts' listening is read from, for the reads a person
     /// asks for by hand and for checking whose a token is.
     pub listenbrainz: crate::scrobbling::Client,
@@ -56,6 +59,7 @@ pub fn router(state: AppState, static_dir: Option<&Path>) -> Router {
         .merge(crate::api::expedition::routes())
         .merge(crate::api::ship::routes())
         .merge(crate::api::economy::routes())
+        .merge(crate::api::far::routes())
         .merge(crate::api::metrics::routes())
         .merge(crate::api::relations::routes())
         .merge(crate::api::listening::routes())
@@ -285,6 +289,7 @@ mod tests {
             public_url: "http://localhost:8080".to_string(),
             mailer: crate::mail::Mailer::Log,
             dial: crate::api::listening::Dial::default(),
+            shapes: crate::far::Shapes::default(),
             listenbrainz: crate::scrobbling::Client::new("http://127.0.0.1:1"),
         }
     }

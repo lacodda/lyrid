@@ -51,6 +51,17 @@ export function useSkyField(overview: Overview, size: number, fog: Fog | null = 
     // In the fog the small sky is the person's: the shape is a dim hint, and
     // what stands out on it is where they have been.
     if (fog) {
+      // Where the telescope has looked, as circles the size of its field.
+      context.globalAlpha = 0.7
+      context.strokeStyle = '#bda8fa'
+      context.lineWidth = 1
+      for (const look of fog.seen) {
+        const at = toMap(sky, size, look.x, look.y)
+        const edge = toMap(sky, size, look.x + fog.field, look.y)
+        context.beginPath()
+        context.arc(at.x, at.y, edge.x - at.x, 0, Math.PI * 2)
+        context.stroke()
+      }
       context.globalAlpha = 1
       context.fillStyle = '#ffffff'
       for (const star of fog.opened.values()) {

@@ -401,6 +401,15 @@ const SHIP_COLOUR: [number, number, number] = [0.6, 0.94, 0.84]
 const GATHER_SIZE = 13
 const ROUTE_END_SIZE = 9
 
+/**
+ * What the far instruments put on the sky: the threads of a field the telescope
+ * has shown, and a ring round each star a probe has read. Violet, which no other
+ * mark here is (ADR 0036).
+ */
+const FAR_COLOUR: [number, number, number] = [0.74, 0.66, 0.98]
+/** Where along a route's fade the threads are drawn: even from end to end, and fainter than a route is at the ship. */
+const THREAD_ALONG = 0.4
+
 /** The ship, as the renderer needs it: where it stands, and where its routes lead. */
 export interface ShipLayer {
   x: number
@@ -426,6 +435,12 @@ export interface FogLayer {
   /** Their open stars, as (x, y, brightness, year) quadruples. */
   packed: Float32Array
   echoPoints: readonly { x: number; y: number }[]
+  /** The threads the telescope has shown, as (x, y) pairs, two to a thread. */
+  threads: Float32Array
+  /** The stars those threads join, as (x, y, brightness, year) quadruples. */
+  hubs: Float32Array
+  /** The stars probes have read. */
+  read: ReadonlyMap<number, { x: number; y: number }>
 }
 
 /**
@@ -604,6 +619,17 @@ export class SkyRenderer {
   private readonly echoVao: WebGLVertexArrayObject | null
   private readonly echoBuffer: WebGLBuffer
   private echoPoints = 0
+  // What the far instruments have shown: threads drawn with the routes'
+  // program and rings with the gathering's, each over a buffer of its own.
+  private readonly threadVao: WebGLVertexArrayObject | null
+  private readonly threadBuffer: WebGLBuffer
+  private threadVertices = 0
+  private readonly hubVao: WebGLVertexArrayObject | null
+  private readonly hubBuffer: WebGLBuffer
+  private hubInstances = 0
+  private readonly readVao: WebGLVertexArrayObject | null
+  private readonly readBuffer: WebGLBuffer
+  private readPoints = 0
   // A person's own stars: the field's program over a buffer of their own, so
   // they are drawn whatever the zoom. The pyramid's levels filter by
   // brightness, and what someone finds for themselves is mostly dim.
@@ -670,6 +696,13 @@ export class SkyRenderer {
     this.mineVao = gl.createVertexArray()
     gl.bindVertexArray(this.mineVao)
     describeStars(mineBuffer)
+
+    const hubBuffer = gl.createBuffer()
+    if (!hubBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
+    this.hubBuffer = hubBuffer
+    this.hubVao = gl.createVertexArray()
+    gl.bindVertexArray(this.hubVao)
+    describeStars(hubBuffer)
 
     const vao = gl.createVertexArray()
     this.fieldVao = vao
@@ -820,6 +853,26 @@ export class SkyRenderer {
     gl.enableVertexAttribArray(along)
     gl.vertexAttribPointer(along, 1, gl.FLOAT, false, 12, 8)
 
+    const threadBuffer = gl.createBuffer()
+    if (!threadBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
+    this.threadBuffer = threadBuffer
+    this.threadVao = gl.createVertexArray()
+    gl.bindVertexArray(this.threadVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, threadBuffer)
+    gl.enableVertexAttribArray(hyperPoint)
+    gl.vertexAttribPointer(hyperPoint, 2, gl.FLOAT, false, 12, 0)
+    gl.enableVertexAttribArray(along)
+    gl.vertexAttribPointer(along, 1, gl.FLOAT, false, 12, 8)
+
+    const readBuffer = gl.createBuffer()
+    if (!readBuffer) throw new SkyFailure('graphics', 'could not create a buffer')
+    this.readBuffer = readBuffer
+    this.readVao = gl.createVertexArray()
+    gl.bindVertexArray(this.readVao)
+    gl.bindBuffer(gl.ARRAY_BUFFER, readBuffer)
+    gl.enableVertexAttribArray(gathered)
+    gl.vertexAttribPointer(gathered, 2, gl.FLOAT, false, 8, 0)
+
     const ship = gl.createProgram()
     if (!ship) throw new SkyFailure('graphics', 'could not create a program')
     gl.attachShader(ship, compile(gl, gl.VERTEX_SHADER, SHIP_VERTEX))
@@ -925,6 +978,28 @@ export class SkyRenderer {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.echoBuffer)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(points.flatMap(point => [point.x, point.y])), gl.DYNAMIC_DRAW)
     this.echoPoints = points.length
+
+    // Interleaved (x, y, along), as the routes' program reads a line.
+    const threads = fog?.threads ?? new Float32Array(0)
+    const ends = threads.length / 2
+    const vertices = new Float32Array(ends * 3)
+    for (let end = 0; end < ends; end++) {
+      vertices[end * 3] = threads[end * 2] ?? 0
+      vertices[end * 3 + 1] = threads[end * 2 + 1] ?? 0
+      vertices[end * 3 + 2] = THREAD_ALONG
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.threadBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.DYNAMIC_DRAW)
+    this.threadVertices = ends
+    const hubs = fog?.hubs ?? new Float32Array(0)
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.hubBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, hubs, gl.DYNAMIC_DRAW)
+    this.hubInstances = hubs.length / STRIDE
+
+    const read = [...(fog?.read.values() ?? [])]
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.readBuffer)
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(read.flatMap(star => [star.x, star.y])), gl.DYNAMIC_DRAW)
+    this.readPoints = read.length
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer)
   }
 
@@ -986,11 +1061,43 @@ export class SkyRenderer {
     // The whole sky, one call.
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.instances)
 
+    // The stars of a field the telescope has shown, under the fog like the
+    // rest: half lit, and there from any distance.
+    if (this.hubInstances > 0) {
+      gl.bindVertexArray(this.hubVao)
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.hubInstances)
+      gl.bindVertexArray(this.fieldVao)
+    }
+
     // A person's own stars over it, out of the fog they are the measure of.
     if (this.mineInstances > 0) {
       gl.uniform1f(this.uniforms.fog, 0)
       gl.bindVertexArray(this.mineVao)
       gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, this.mineInstances)
+      gl.bindVertexArray(this.fieldVao)
+    }
+
+    // What the far instruments have shown, under every mark the person has a
+    // nearer hold on: the threads of a field, and the stars a probe has read.
+    if (this.threadVertices > 0) {
+      gl.bindVertexArray(this.threadVao)
+      gl.useProgram(this.hyper)
+      gl.uniform2f(this.hyperUniforms.camera, camera.x, camera.y)
+      gl.uniform1f(this.hyperUniforms.scale, camera.scale)
+      gl.uniform2f(this.hyperUniforms.viewport, viewport[0], viewport[1])
+      gl.uniform3f(this.hyperUniforms.colour, ...FAR_COLOUR)
+      gl.drawArrays(gl.LINES, 0, this.threadVertices)
+      gl.bindVertexArray(this.fieldVao)
+    }
+    if (this.readPoints > 0) {
+      gl.bindVertexArray(this.readVao)
+      gl.useProgram(this.gather)
+      gl.uniform2f(this.gatherUniforms.camera, camera.x, camera.y)
+      gl.uniform1f(this.gatherUniforms.scale, camera.scale)
+      gl.uniform2f(this.gatherUniforms.viewport, viewport[0], viewport[1])
+      gl.uniform3f(this.gatherUniforms.colour, ...FAR_COLOUR)
+      gl.uniform1f(this.gatherUniforms.size, ROUTE_END_SIZE)
+      gl.drawArrays(gl.POINTS, 0, this.readPoints)
       gl.bindVertexArray(this.fieldVao)
     }
 

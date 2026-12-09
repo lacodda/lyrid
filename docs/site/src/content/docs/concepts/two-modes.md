@@ -16,8 +16,9 @@ Built so far:
 - **The expedition:** you name an artist you love, their star becomes your home port, and the first contract asks you to chart the home sector around it. [The expedition](/lyrid/concepts/the-expedition/) says how.
 - **The ship:** it sets out from the home port and hops along the threads of similarity, or jumps blind into a sector you have no thread into; every new star you hear is fuel for it. [The ship](/lyrid/concepts/the-ship/) says how.
 - **The economy:** light from listening buys the ship's upgrades - an engine, a scanner, an antenna, a hold - and research from contracts buys the lenses; every day hands you contracts about where the ship is. [The economy](/lyrid/concepts/the-economy/) says how.
+- **The far instruments:** a telescope that shows the shape of a distant region for light, probes that name its stars one an hour while you are away, and a radio from the dark that is walked to by ear. [Instruments that see far](/lyrid/concepts/far-instruments/) says how.
 
-Still to come, each in a version of its own: instruments that see far into the dark, objects of the sky, quests, and an observatory for what you found.
+Still to come, each in a version of its own: objects of the sky, quests, and an observatory for what you found.
 
 The reward for playing well is a sky that is genuinely yours, lit only where you have actually been.
 

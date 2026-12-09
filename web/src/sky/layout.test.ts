@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-import { QUERIES, SHEET_FLOOR, SHEET_SHARE, aimInto, freeRoom, sheetHeight, sheetPlace, type Room } from './layout'
+import { QUERIES, SHEET_FLOOR, SHEET_SHARE, aimInto, clearMiddle, freeRoom, pointedAt, sheetHeight, sheetPlace, type Room } from './layout'
 import { pinch, type Point } from './touch'
 
 describe('the boundaries of the arrangements', () => {
@@ -136,6 +136,40 @@ describe('aiming a star into the free sky', () => {
     const view = aimInto({ x: 0, y: 0 }, 1, wide, tight, freeRoom('short', tight))
     expect(view.x).toBe(0)
     expect(view.y).not.toBe(0)
+  })
+})
+
+describe('where the instruments point', () => {
+  const now = { view: { x: 100, y: 50, scale: 2 }, visible: { minX: -95, minY: -161, maxX: 295, maxY: 261 } }
+
+  it('is the middle of a wide window, whatever has been measured', () => {
+    const room: Room = { width: 1440, height: 900, column: { top: 80, right: 1400, bottom: 880 } }
+    expect(pointedAt('wide', room, now)).toEqual({ x: 100, y: 50 })
+  })
+
+  it('is the middle of the sky under the column on a phone held upright', () => {
+    const room: Room = { width: 390, height: 844, column: { top: 60, right: 374, bottom: 300 } }
+    expect(clearMiddle('narrow', room)).toEqual({ dx: 0, dy: 150 })
+    // 422 units over 844 pixels: half a unit a pixel, and down the screen is
+    // down the sky.
+    expect(pointedAt('narrow', room, now)).toEqual({ x: 100, y: 50 - 75 })
+  })
+
+  it('is the middle of the sky beside the column on a phone on its side', () => {
+    const room: Room = { width: 844, height: 390, column: { top: 60, right: 368, bottom: 374 } }
+    expect(clearMiddle('short', room)).toEqual({ dx: 184, dy: 0 })
+    expect(pointedAt('short', room, { ...now, visible: { ...now.visible, minY: -47.5, maxY: 147.5 } })).toEqual({ x: 100 + 92, y: 50 })
+  })
+
+  it('is the middle of what the column and the telescope leave between them', () => {
+    const room: Room = { width: 844, height: 390, column: { top: 60, right: 368, bottom: 374 }, aside: 288 }
+    // Clear from 368 to 556: its middle is 462, forty right of the window's.
+    expect(clearMiddle('short', room)).toEqual({ dx: 40, dy: 0 })
+  })
+
+  it('is the middle of the view until anything has been measured', () => {
+    const room: Room = { width: 0, height: 0, column: { top: 0, right: 0, bottom: 0 } }
+    expect(pointedAt('narrow', room, now)).toEqual({ x: 100, y: 50 })
   })
 })
 

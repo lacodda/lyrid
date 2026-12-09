@@ -966,6 +966,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
     let (openings, contracts) = export_progress(pool, user_id).await?;
     let flights = export_flights(pool, user_id).await?;
     let purchases = export_purchases(pool, user_id).await?;
+    let (looks, probes) = export_far(pool, user_id).await?;
 
     Ok(Some(serde_json::json!({
         "exported_at": stamp(OffsetDateTime::now_utc()),
@@ -1007,6 +1008,8 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         "contracts": contracts,
         "flights": flights,
         "purchases": purchases,
+        "looks": looks,
+        "probes": probes,
         "listens": listens
             .into_iter()
             .map(|(listened_at, recording, artists, seconds, light, minutes, source)| serde_json::json!({
@@ -1045,6 +1048,34 @@ async fn export_purchases(pool: &PgPool, user_id: i32) -> sqlx::Result<serde_jso
             })
             .collect::<Vec<_>>(),
     ))
+}
+
+/// What the far instruments keep, for an export: the looks taken through the
+/// telescope, and the probes with everything each set out to read. How far a
+/// probe has come is not here because it is not held: it is the hours since
+/// the launch.
+async fn export_far(pool: &PgPool, user_id: i32) -> sqlx::Result<(serde_json::Value, serde_json::Value)> {
+    let looks = sqlx::query_as::<_, (uuid::Uuid, i32, OffsetDateTime)>(
+        "SELECT star_mbid, price, looked_at FROM telescope_look WHERE user_id = $1 ORDER BY looked_at, id",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    let probes = sqlx::query_as::<_, (uuid::Uuid, Vec<uuid::Uuid>, OffsetDateTime)>(
+        "SELECT star_mbid, reads, launched_at FROM probe WHERE user_id = $1 ORDER BY launched_at, id",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    let looks = looks
+        .into_iter()
+        .map(|(star_mbid, price, looked_at)| serde_json::json!({ "star_mbid": star_mbid, "price": price, "looked_at": stamp(looked_at) }))
+        .collect::<Vec<_>>();
+    let probes = probes
+        .into_iter()
+        .map(|(star_mbid, reads, launched_at)| serde_json::json!({ "star_mbid": star_mbid, "reads": reads, "launched_at": stamp(launched_at) }))
+        .collect::<Vec<_>>();
+    Ok((serde_json::Value::from(looks), serde_json::Value::from(probes)))
 }
 
 /// The ship's log, for an export. Where the ship stands and what it holds are
@@ -1239,6 +1270,7 @@ mod tests {
             public_url: "http://localhost:8080".to_string(),
             mailer: crate::mail::Mailer::Log,
             dial: crate::api::listening::Dial::default(),
+            shapes: crate::far::Shapes::default(),
             listenbrainz: crate::scrobbling::Client::new("http://127.0.0.1:1"),
         })
     }
@@ -1427,6 +1459,7 @@ mod tests {
                 public_url: "http://localhost:8080".to_string(),
                 mailer: crate::mail::Mailer::Log,
                 dial: crate::api::listening::Dial::default(),
+                shapes: crate::far::Shapes::default(),
                 listenbrainz: crate::scrobbling::Client::new("http://127.0.0.1:1"),
             });
             let request = Request::get("/api/me").header(header::COOKIE, format!("{}={token}", auth::COOKIE));

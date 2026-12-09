@@ -401,10 +401,12 @@ async fn carry_one(conn: &mut PgConnection, user: i32, edition: i16) -> sqlx::Re
     Ok((moved, listens))
 }
 
-/// The expedition and the ship name stars by id too: the home port, the star
-/// each contract is about, and where each flight set off from and came out
-/// follow a merge the way an opening does -- so the ship stands at the star its
-/// last arrival became. Inside the caller's transaction.
+/// The expedition, the ship and the far instruments name stars by id too: the
+/// home port, the star each contract is about, where each flight set off from
+/// and came out, where each look was anchored and each probe sent, and what
+/// the probe set out to read follow a merge the way an opening does -- so the
+/// ship stands at the star its last arrival became. Inside the caller's
+/// transaction.
 async fn carry_the_expedition(conn: &mut PgConnection, user: i32) -> sqlx::Result<()> {
     for rewrite in [
         "UPDATE user_profile p SET home_port = a.mbid
@@ -419,6 +421,23 @@ async fn carry_the_expedition(conn: &mut PgConnection, user: i32) -> sqlx::Resul
         "UPDATE flight f SET to_mbid = a.mbid
          FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
          WHERE f.user_id = $1 AND f.to_mbid = r.mbid",
+        "UPDATE telescope_look l SET star_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE l.user_id = $1 AND l.star_mbid = r.mbid",
+        "UPDATE probe b SET star_mbid = a.mbid
+         FROM artist_redirect r JOIN artist a ON a.id = r.artist_id
+         WHERE b.user_id = $1 AND b.star_mbid = r.mbid",
+        // The list keeps its length and its order: each place in it is an hour
+        // of the probe's, whoever it turned out to be.
+        "UPDATE probe b SET reads = ARRAY(
+             SELECT COALESCE(a.mbid, listed.mbid)
+             FROM unnest(b.reads) WITH ORDINALITY AS listed (mbid, place)
+             LEFT JOIN artist_redirect r ON r.mbid = listed.mbid
+             LEFT JOIN artist a ON a.id = r.artist_id
+             ORDER BY listed.place
+         )
+         WHERE b.user_id = $1
+           AND EXISTS (SELECT 1 FROM unnest(b.reads) AS listed (mbid) JOIN artist_redirect r ON r.mbid = listed.mbid)",
     ] {
         sqlx::query(rewrite).bind(user).execute(&mut *conn).await?;
     }
@@ -459,6 +478,8 @@ mod tests {
             "user_profile",
             "contract",
             "flight",
+            "telescope_look",
+            "probe",
         ] {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {schema}.{table} (LIKE public.{table} INCLUDING ALL)"
@@ -913,6 +934,49 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(log, [(id(20), Some(id(10))), (id(10), Some(id(20))), (id(10), None)]);
+        tx.rollback().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn carrying_moves_what_the_telescope_saw_and_what_a_probe_reads() {
+        let Some(pool) = database().await else { return };
+        let mut tx = pool.begin().await.unwrap();
+        sandbox(&mut tx).await;
+        star(&mut tx, 10, id(10), "Survivor").await;
+        sqlx::query("INSERT INTO artist_redirect (mbid, artist_id) VALUES ($1, 10)")
+            .bind(id(91))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        profile(&mut tx, 1, Some("explore")).await;
+        sqlx::query("INSERT INTO telescope_look (user_id, star_mbid, price) VALUES (1, $1, 100), (1, $2, 100)")
+            .bind(id(91))
+            .bind(id(20))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        // The merged star is second of the three, and the probe reads them in
+        // that order still; the star after it is not in the canon at all.
+        sqlx::query("INSERT INTO probe (user_id, star_mbid, reads) VALUES (1, $1, $2), (1, $3, $4)")
+            .bind(id(91))
+            .bind(vec![id(30), id(91), id(20)])
+            .bind(id(20))
+            .bind(vec![id(20)])
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+
+        carry_one(&mut tx, 1, 3).await.unwrap();
+        let looks: Vec<Uuid> = sqlx::query_scalar("SELECT star_mbid FROM telescope_look ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(looks, [id(10), id(20)]);
+        let probes: Vec<(Uuid, Vec<Uuid>)> = sqlx::query_as("SELECT star_mbid, reads FROM probe ORDER BY id")
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+        assert_eq!(probes, [(id(10), vec![id(30), id(10), id(20)]), (id(20), vec![id(20)])]);
         tx.rollback().await.unwrap();
     }
 

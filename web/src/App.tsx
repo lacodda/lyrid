@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from 'react-i18next'
 import { cn } from 'dowel-ui'
 
-import { Sky, type Overview, type ShipOnSky, type SkyState, type View } from '@/sky/Sky'
+import { Sky, type Overview, type Reticle, type ShipOnSky, type SkyState, type View } from '@/sky/Sky'
 import { NearbyStars } from '@/sky/NearbyStars'
 import { Instruments } from '@/sky/Instruments'
 import { Compass } from '@/sky/Compass'
@@ -11,12 +11,15 @@ import { RoutePanel } from '@/sky/RoutePanel'
 import { GatheringPanel } from '@/sky/GatheringPanel'
 import { addStop, removeStop } from '@/sky/route'
 import { fetchLabels, type Label } from '@/sky/labels'
-import { EMPTY_SKY, buildFog, chartLabels, chartedAt, type PersonalSky } from '@/sky/fog'
+import { EMPTY_SKY, buildFog, chartLabels, chartedAt, seenAt, type FarSight, type PersonalSky } from '@/sky/fog'
 import { bringOpenings, fetchPersonalSky, forget, openStar, remember as rememberStar, remembered as rememberedStars, type How } from '@/sky/openings'
 import { ModeChoice } from '@/ModeChoice'
 import { HomePortChoice } from '@/HomePortChoice'
 import { ContractBoard } from '@/sky/ContractBoard'
 import { ShipPanel } from '@/sky/ShipPanel'
+import { FarPanel } from '@/sky/FarPanel'
+import { useFar } from '@/useFar'
+import { fetchDarkSignal, namesIn, type Probe } from '@/far'
 import { fetchShip, hop, jumpBlind, nextRoute, shipPlace, type Route as ShipRoute, type Ship } from '@/ship'
 import {
   NO_EXPEDITION,
@@ -39,8 +42,9 @@ import { HaloPicker, HALO_COLOURS, HALO_DEFAULT } from '@/sky/HaloPicker'
 import { HALO_SHAPES, type HaloShape, type Instruments as InstrumentSettings } from '@/sky/renderer'
 import { Player } from '@/sky/Player'
 import { Sheet } from '@/sky/Sheet'
-import { aimInto, freeRoom, sheetPlace, useLayout, type Room } from '@/sky/layout'
-import { follows, localDay, newSeed, refill, sounding, stepRadio, type Listening } from '@/sky/listening'
+import { aimInto, clearMiddle, FAR_ASIDE, freeRoom, pointedAt, sheetPlace, useLayout, type Room } from '@/sky/layout'
+import { anotherSignal, faint, follows, localDay, newSeed, refill, sounding, stepRadio, type Listening } from '@/sky/listening'
+import { signalFrom } from '@/sky/signal'
 import { useRegion } from '@/sky/region'
 import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type Nebula, type Station } from '@/api'
 import { AccountPanel } from '@/AccountPanel'
@@ -116,7 +120,12 @@ export function App() {
   // what a sheet's place and the free part of the sky are worked out from.
   // Measured rather than known, because the player there is two heights and a
   // route panel can join it.
-  const [room, setRoom] = useState<Room>({ width: 0, height: 0, column: { top: 0, right: 0, bottom: 0 } })
+  const [measured, setMeasured] = useState<Room>({ width: 0, height: 0, column: { top: 0, right: 0, bottom: 0 } })
+  // Whether the telescope is raised (ADR 0036): its panel and the ring on the
+  // sky are there only while it is, and on a short window the panel takes a
+  // side of the sky.
+  const [raised, setRaised] = useState(false)
+  const room = useMemo(() => (short && raised ? { ...measured, aside: FAR_ASIDE } : measured), [short, raised, measured])
 
   // What aiming a flight reads, for callbacks that must stay stable -- the
   // sky's `onPick` among them, which would rebuild the canvas if it changed.
@@ -162,16 +171,12 @@ export function App() {
     window.history.replaceState(null, '', '/admin')
   }, [])
 
-  // Stable callbacks: the render loop lives outside React, and a new function
-  // every render would tear the canvas down and build it again.
-  const onState = useCallback((next: SkyState) => setState(next), [])
-
   // ------------------------------------------------------------- listening
   // One player for the whole sky: what it plays survives closing the card and
   // flying somewhere else, which is what listening to the sky means.
   const [listening, setListening] = useState<Listening | null>(null)
   const [listenNote, setListenNote] = useState<string | null>(null)
-  const [tuning, setTuning] = useState(false)
+  const [tuning, setTuning] = useState<'signal' | 'dark' | null>(null)
 
   // Read by callbacks that must stay stable -- the sky's `onPick` among them,
   // which would rebuild the canvas if it changed -- so they read these rather
@@ -192,13 +197,19 @@ export function App() {
   // down; many is YouTube out of reach, and a radio skipping its whole queue in
   // seconds helps nobody.
   const brokenRun = useRef(0)
+  // The last star that really sounded, which is what tells a channel that will
+  // not play from one that stopped playing.
+  const sounded = useRef<number | null>(null)
 
-  // Reaching the signal's star, by any path, is what reveals its name.
+  // Reaching a signal's star, by any path, is what reveals its name. Written
+  // to the ref at once as well: the sky reports every frame, and the next one
+  // must not find the same star a second time.
   const reach = useCallback((id: number) => {
     const current = listeningRef.current
-    if (current?.kind !== 'signal' || current.found || sounding(current)?.id !== id) return
-    count('signal_found')
-    setListening({ ...current, found: true })
+    if ((current?.kind !== 'signal' && current?.kind !== 'dark') || current.found || sounding(current)?.id !== id) return
+    count(current.kind === 'dark' ? 'dark_found' : 'signal_found')
+    listeningRef.current = { ...current, found: true }
+    setListening(listeningRef.current)
   }, [])
 
   const onPick = useCallback(
@@ -219,6 +230,25 @@ export function App() {
     [reach, aim]
   )
 
+  // What the sky is doing, every frame it changes. A signal from the dark is
+  // reached here, by coming close enough to it: the star opens its card as if
+  // it had been picked, because that is what walking up to it is.
+  //
+  // Stable, like everything the sky is handed: the render loop lives outside
+  // React, and a new function every render would tear the canvas down and build
+  // it again.
+  const onState = useCallback(
+    (next: SkyState) => {
+      setState(next)
+      const current = listeningRef.current
+      const star = faint(current) ? sounding(current) : null
+      if (!star) return
+      const { layout, room } = sight.current
+      if (signalFrom(pointedAt(layout, room, next), star).reached) onPick({ artistId: star.id, x: star.x, y: star.y, brightness: 0, year: 0 })
+    },
+    [onPick]
+  )
+
   // A star chosen by name or arrived at by link has to be found first.
   const goTo = useCallback(
     (star: Place) => {
@@ -237,7 +267,7 @@ export function App() {
     generation.current += 1
     setListening(null)
     setListenNote(null)
-    setTuning(false)
+    setTuning(null)
   }, [])
 
   const startRadio = useCallback(
@@ -279,12 +309,12 @@ export function App() {
     generation.current += 1
     const mine = generation.current
     const day = localDay(new Date())
-    setTuning(true)
+    setTuning('signal')
     setListenNote(null)
     fetchSignal(day).then(
       stars => {
         if (mine !== generation.current) return
-        setTuning(false)
+        setTuning(null)
         const first = stars[0]
         if (!first) {
           setListenNote(t('listen.noSignal'))
@@ -296,8 +326,37 @@ export function App() {
       },
       () => {
         if (mine !== generation.current) return
-        setTuning(false)
+        setTuning(null)
         setListenNote(t('listen.failed'))
+      }
+    )
+  }, [t])
+
+  // The radio from the dark: another star out of it at every press, faint and
+  // unnamed until the view has come close to it.
+  const tuneDark = useCallback(() => {
+    generation.current += 1
+    const mine = generation.current
+    setTuning('dark')
+    setListenNote(null)
+    fetchDarkSignal().then(
+      stars => {
+        if (mine !== generation.current) return
+        setTuning(null)
+        const first = stars[0]
+        if (!first) {
+          setListening(null)
+          setListenNote(t('listen.noDark'))
+          return
+        }
+        count('dark_heard')
+        sounded.current = null
+        setListening({ kind: 'dark', stations: stars, at: 0, found: pickedRef.current?.artistId === first.id })
+      },
+      (failure: unknown) => {
+        if (mine !== generation.current) return
+        setTuning(null)
+        setListenNote(explain(failure, 'listen.failed'))
       }
     )
   }, [t])
@@ -345,15 +404,23 @@ export function App() {
 
   const onPlaying = useCallback(() => {
     brokenRun.current = 0
+    sounded.current = sounding(listeningRef.current)?.id ?? null
     setListenNote(null)
   }, [])
 
   // A radio skips a station that will not play, and the signal falls back to
   // the next star of the day's list -- the same fallback for everyone, so the
-  // signal stays one signal. A channel says so and stays: the star is still
-  // worth going to.
+  // signal stays one signal. A signal from the dark falls back to another star
+  // somewhere else, but only before it has sounded or been reached. A channel
+  // says so and stays: the star is still worth going to.
   const onBroken = useCallback(() => {
     const current = listeningRef.current
+    if (current?.kind === 'dark') {
+      const next = anotherSignal(current, sounded.current === sounding(current)?.id)
+      if (next) setListening({ ...next, found: pickedRef.current?.artistId === sounding(next)?.id })
+      else setListenNote(t('listen.unplayable'))
+      return
+    }
     if (current?.kind === 'signal') {
       const at = current.at + 1
       const next = current.stations[at]
@@ -392,6 +459,11 @@ export function App() {
 
   const region = useRegion(state?.visible ?? null)
   const playing = sounding(listening)
+  // A signal from the dark not reached yet is nowhere on the map: the bars and
+  // the bearing are all there is to go by.
+  const distant = faint(listening) ? playing : null
+  const onMap = distant ? null : playing
+  const signal = distant && state ? signalFrom(pointedAt(layout, room, state), distant) : null
 
   // The last star picked, kept after its card is closed: the sheet a card
   // lives in on a phone slides away with the card still in it.
@@ -700,15 +772,77 @@ export function App() {
   const economy = launched && heldEconomy?.user === person ? heldEconomy.economy : null
   const open = useMemo(() => openInstruments(me?.mode, economy), [me?.mode, economy])
   const openUpgrades = useMemo(() => (launched ? () => setUpgrading(true) : null), [launched])
-  // A purchase changes what the ship reaches and how many contracts the day's
-  // board holds, so both are asked for again.
+  // ------------------------------------------------------- far instruments
+  // The telescope and the probes (ADR 0036).
+  const far = useFar(person, launched)
+  const { telescope, probes, look, send, refreshProbes } = far
+  const [farBusy, setFarBusy] = useState<'look' | 'probe' | null>(null)
+  const [farNote, setFarNote] = useState<string | null>(null)
+  const raiseTelescope = useCallback(() => {
+    setRaised(up => !up)
+    setFarNote(null)
+    // On a phone the panel stands on the sky, which a sheet would cover.
+    if (sight.current.layout !== 'wide') {
+      setTools(false)
+      setPicked(null)
+    }
+  }, [])
+  const farSight = useMemo<FarSight | undefined>(
+    () => (telescope || probes ? { field: telescope?.field ?? 0, looks: telescope?.looks ?? [], readings: probes?.readings ?? [] } : undefined),
+    [telescope, probes]
+  )
+  const reticle = useMemo<Reticle | null>(
+    () => (raised && telescope ? { ...clearMiddle(layout, room), radius: telescope.field } : null),
+    [raised, telescope, layout, room]
+  )
+
+  // A look costs light, so the balance is asked for again; what it showed is
+  // said in words as well as drawn.
+  const takeLook = useCallback(() => {
+    const { layout, room, state } = sight.current
+    if (!state || !telescope) return
+    setFarBusy('look')
+    setFarNote(null)
+    look(pointedAt(layout, room, state))
+      .then(
+        seen => {
+          count('telescope_looked')
+          refreshEconomy()
+          const names = namesIn(allLabels, seen, telescope.field)
+          setFarNote(names.length > 0 ? t('far.shown', { names: names.join(', ') }) : t('far.shownNameless'))
+        },
+        (failure: unknown) => setFarNote(explain(failure, 'far.lookFailed'))
+      )
+      .finally(() => setFarBusy(null))
+  }, [telescope, look, refreshEconomy, allLabels, t])
+
+  const launchProbe = useCallback(() => {
+    const { layout, room, state } = sight.current
+    if (!state) return
+    setFarBusy('probe')
+    setFarNote(null)
+    send(pointedAt(layout, room, state))
+      .then(
+        next => {
+          count('probe_sent')
+          setFarNote(t('far.sent', { count: next.probes[0]?.reads ?? 0 }))
+        },
+        (failure: unknown) => setFarNote(explain(failure, 'far.sendFailed'))
+      )
+      .finally(() => setFarBusy(null))
+  }, [send, t])
+
+  // A purchase changes what the ship reaches, how many contracts the day's
+  // board holds and how many probes the bay sends, so all three are asked for
+  // again.
   const onBought = useCallback(
     (next: Economy) => {
       if (person !== null) setHeldEconomy({ user: person, economy: next })
       refreshShip()
       refreshExpedition()
+      refreshProbes()
     },
-    [person, refreshShip, refreshExpedition]
+    [person, refreshShip, refreshExpedition, refreshProbes]
   )
   const priceOf = useCallback((item: Item) => economy?.items.find(offer => offer.item === item)?.price ?? null, [economy])
   // What the sky draws: a lens not bought is not drawn, whatever the switch
@@ -727,13 +861,14 @@ export function App() {
   const contracts = exploring ? contractsToShow(expedition, fulfilledHere, putAway) : []
   const skyExtent = overview?.sky ?? null
   const fog = useMemo(
-    () => (exploring && skyExtent ? buildFog(skyExtent, personal, shipLight) : null),
-    [exploring, skyExtent, personal, shipLight]
+    () => (exploring && skyExtent ? buildFog(skyExtent, personal, shipLight, farSight) : null),
+    [exploring, skyExtent, personal, shipLight, farSight]
   )
   const labels = useMemo(() => (fog ? chartLabels(allLabels, fog, t('fog.uncharted')) : allLabels), [fog, allLabels, t])
-  // Nowhere this person has been, so the compass does not name it and the player
-  // has no radio to offer for it.
+  // Nowhere this person has been, so the player has no radio to offer for it;
+  // and the compass does not name it, unless the telescope has looked there.
   const dark = fog !== null && state !== null && !chartedAt(fog, state.view.x, state.view.y)
+  const nameless = dark && !seenAt(fog, state.view.x, state.view.y)
 
   // A star was heard. With an account it goes to the server, without one it stays
   // in this browser, and in the creative mode there is no progress to keep.
@@ -948,7 +1083,7 @@ export function App() {
           bottom: Math.round(box.bottom - frame.top),
         },
       }
-      setRoom(current =>
+      setMeasured(current =>
         current.width === next.width &&
         current.height === next.height &&
         current.column.top === next.column.top &&
@@ -1000,6 +1135,19 @@ export function App() {
       setTarget(view)
     },
     [state, frame]
+  )
+
+  // Rings what a probe has read, and frames it.
+  const showReadings = useCallback(
+    (sent: Probe) => {
+      const read = (probes?.readings ?? []).filter(star => star.probe === sent.id)
+      gather(
+        read.map(star => [star.id, star.x, star.y] as const),
+        t('far.ringName'),
+        null
+      )
+    },
+    [probes, gather, t]
   )
 
   // Rings every star the listening has named, and frames them.
@@ -1169,7 +1317,7 @@ export function App() {
       onFollow={onFollow}
       onRadio={startRadio}
       onDossier={openDossier}
-      sounding={playing?.id ?? null}
+      sounding={onMap?.id ?? null}
       listener={scrobbles !== null && (scrobbles.link !== null || scrobbles.listens > 0)}
       fog={fog}
       ship={ship}
@@ -1187,8 +1335,8 @@ export function App() {
       view={state.view}
       visible={state.visible}
       region={region}
-      sounding={playing}
-      uncharted={dark}
+      sounding={onMap}
+      uncharted={nameless}
       fog={fog}
       onNavigate={setTarget}
     />
@@ -1197,8 +1345,9 @@ export function App() {
   // What the expedition asks next. Calls to act rather than tools, so on a
   // phone they stay on the sky when the rest of the column goes behind the
   // menu button: above the button on a phone held upright, under the player
-  // on one on its side.
-  const prompts = (
+  // on one on its side. With the telescope raised there they make way for it:
+  // held upright they stand right where it points.
+  const prompts = (layout === 'wide' || !raised) && (
     <>
       {fog && skyLoaded && personal.opened.length === 0 && (
         <div className={cn(panelVariants(), 'glass flex w-56 shrink-0 flex-col gap-2 p-2')}>
@@ -1240,6 +1389,31 @@ export function App() {
       onJump={jump}
       light={economy?.light.balance ?? null}
       onUpgrades={openUpgrades}
+      probes={probes}
+      onTelescope={telescope ? raiseTelescope : null}
+      raised={raised}
+    />
+  )
+
+  // The telescope raised, over the sky in every layout: what it points at has
+  // to be in sight. On a wide window it stands in place of the ship's panel,
+  // being an instrument of the ship's: both over a playing player ran 60 px
+  // under the search box at 1280x720. Held upright a phone has it in the
+  // column; on its side, against the other edge.
+  const farPanel = fog && state && raised && telescope && (
+    <FarPanel
+      className={cn('shrink-0', short && 'absolute right-4 top-15 max-h-[calc(100%-4.75rem)] overflow-y-auto')}
+      telescope={telescope}
+      probes={probes}
+      at={pointedAt(layout, room, state)}
+      light={economy?.light.balance ?? null}
+      busy={farBusy}
+      note={farNote}
+      onLook={takeLook}
+      onProbe={launchProbe}
+      onShow={showReadings}
+      onUpgrades={openUpgrades}
+      onClose={() => setRaised(false)}
     />
   )
 
@@ -1347,6 +1521,7 @@ export function App() {
         labels={labels}
         fog={fog}
         ship={shipOnSky}
+        reticle={reticle}
         onOverview={onOverview}
       />
 
@@ -1417,9 +1592,10 @@ export function App() {
               }}
             />
           )}
+          {layout === 'narrow' && farPanel}
           {short && prompts}
         </div>
-        {!compact && shipPanel}
+        {!compact && (farPanel || shipPanel)}
         {/* The compass and the player side by side on a wide screen, where
             stacking them would leave the card a sliver; one above the other
             where the width is not there. The row hands pointer events back
@@ -1437,6 +1613,8 @@ export function App() {
             onRadio={startRadio}
             onSignal={tuneSignal}
             antenna={open.antenna}
+            onDark={launched && open.antenna ? tuneDark : null}
+            signal={signal}
             onUpgrades={openUpgrades}
             onStep={moveRadio}
             onEnded={onEnded}
@@ -1448,6 +1626,8 @@ export function App() {
           />
         </div>
       </div>
+
+      {short && farPanel}
 
       {me && scrobbles && (
         <YourSky

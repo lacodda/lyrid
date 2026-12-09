@@ -27,7 +27,7 @@ The universe is assembled locally from open dumps and datasets — MusicBrainz, 
 
 ## Status
 
-Pre-alpha: 282,887 artists in WebGL2 with cards, radio, dossiers and your listening history, in English and Russian, on a wide window or a phone held either way. Both modes work; exploration starts dark, begins with an expedition, hands you contracts every day, and gives you a ship that flies along the threads of similarity on the new stars you hear and is fitted out with the light your listening gathers. A new edition of the canon keeps every star where it was, so your map stays yours. Instruments that see far into the dark come next. What landed when: the [CHANGELOG](https://github.com/lacodda/lyrid/blob/main/CHANGELOG.md).
+Pre-alpha: 282,887 artists in WebGL2 with cards, radio, dossiers and your listening history, in English and Russian, on a wide window or a phone held either way. Both modes work; exploration starts dark, begins with an expedition, hands you contracts every day, and gives you a ship that flies along the threads of similarity on the new stars you hear and is fitted out with the light your listening gathers; a telescope, probes and a radio from the dark say what lies further out. A new edition of the canon keeps every star where it was, so your map stays yours. The radio of a label or a scene comes next. What landed when: the [CHANGELOG](https://github.com/lacodda/lyrid/blob/main/CHANGELOG.md).
 
 ## Documentation
 

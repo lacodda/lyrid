@@ -1,7 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Station } from '@/api'
-import { follows, HEARD_AFTER_MS, heardClock, localDay, RECENT, RECENT_UPLOADS, refill, sounding, stepRadio, type RadioListening, uploadIndex } from './listening'
+import {
+  anotherSignal,
+  type DarkListening,
+  faint,
+  follows,
+  HEARD_AFTER_MS,
+  heardClock,
+  localDay,
+  RECENT,
+  RECENT_UPLOADS,
+  refill,
+  sounding,
+  stepRadio,
+  type RadioListening,
+  uploadIndex,
+} from './listening'
 
 const station = (id: number): Station => ({ id, mbid: `mbid-${String(id)}`, name: `Star ${String(id)}`, x: id, y: -id, uploads: `UU${String(id)}` })
 
@@ -17,6 +32,37 @@ describe('what the player is sounding', () => {
   it('is the station a radio is at', () => {
     expect(sounding(radio([1, 2, 3], 1))?.id).toBe(2)
     expect(sounding(null)).toBeNull()
+  })
+})
+
+describe('a signal from the dark', () => {
+  it('is faint until it is reached, and nothing else ever is', () => {
+    const dark = { kind: 'dark', stations: [station(4)], at: 0 } as const
+    expect(faint({ ...dark, stations: [...dark.stations], found: false })).toBe(true)
+    expect(faint({ ...dark, stations: [...dark.stations], found: true })).toBe(false)
+    expect(faint({ kind: 'signal', stations: [station(4)], at: 0, day: '2026-12-09', found: false })).toBe(false)
+    expect(faint(radio([1], 0))).toBe(false)
+    expect(faint(null)).toBe(false)
+  })
+})
+
+describe('a signal from the dark that will not play', () => {
+  const dark: DarkListening = { kind: 'dark', stations: [station(4), station(5)], at: 0, found: false }
+
+  it('gives way to the next one before it has made a sound', () => {
+    expect(anotherSignal(dark, false)?.at).toBe(1)
+  })
+
+  it('stays once it has sounded, since somebody is walking to it', () => {
+    expect(anotherSignal(dark, true)).toBeNull()
+  })
+
+  it('stays once it has been reached', () => {
+    expect(anotherSignal({ ...dark, found: true }, false)).toBeNull()
+  })
+
+  it('stays when there is nothing behind it', () => {
+    expect(anotherSignal({ ...dark, at: 1 }, false)).toBeNull()
   })
 })
 

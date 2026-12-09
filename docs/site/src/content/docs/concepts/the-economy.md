@@ -28,14 +28,20 @@ the sky without an account.
 | **Scanner** | 300 light | Reads a star's sound on its card - energy, tempo, mood, from [AcousticBrainz](/lyrid/guides/importing-spectra/). Without it the card says the sound is there to be read. |
 | **Engine** | 600 light | Four more [routes](/lyrid/concepts/the-ship/#routes) from every star the ship stands at: twelve instead of eight. |
 | **Engine, second stage** | 1,500 light | Four more again: sixteen. After the engine. |
-| **Antenna** | 600 light | Picks up the [signal of the day](/lyrid/concepts/listening-to-the-sky/#the-signal-of-the-day): a faint star out in the dark, a new one every day. |
+| **Antenna** | 600 light | Picks up the [signal of the day](/lyrid/concepts/listening-to-the-sky/#the-signal-of-the-day), a faint star out in the dark, a new one every day - and the [radio from the dark](/lyrid/concepts/far-instruments/#the-radio-from-the-dark), a random one to be walked to by ear. |
 | **Hold** | 400 light | Carries a second contract on the day's board. |
 | **Hold, second stage** | 1,200 light | A third. After the hold. |
+| **Probe bay** | 500 light | Sends a [probe](/lyrid/concepts/far-instruments/#probes) into the dark: it names a star an hour, eight at most, while you are away. |
+| **Probe bay, second stage** | 1,000 light | Keeps two probes out at once. After the bay. |
 | **Era lens** | 20 research | Colours the sky by the decade each act began - [the instruments](/lyrid/concepts/observer-instruments/). |
 | **Time machine** | 30 research | Shows the sky as it was in any year. |
 
 Each is bought once and stays on board. A purchase keeps the price it was made
 at, whatever the catalogue says later.
+
+Light also buys **looks through the [telescope](/lyrid/concepts/far-instruments/#the-telescope)**,
+100 light each. Every ship has the telescope; what is paid for is each look, so
+there is something to spend light on when the ship is fitted out.
 
 Someone who listens a couple of hours a day, some of it new, gathers two or
 three hundred light: the scanner is a day or two away, the whole ship a few
@@ -94,9 +100,9 @@ towards what is familiar. Listens paid before keep what they were paid.
 
 ## What is kept
 
-What you bought, at what price and when. The balances are not kept: light is
-the light your listens paid, research what your contracts paid, both less what
-you bought - counted every time they are asked for. The contracts of the day
+What you bought and each look through the telescope, at what price and when. The
+balances are not kept: light is the light your listens paid, research what your
+contracts paid, both less what you bought - counted every time they are asked for. The contracts of the day
 are kept as the expedition's are - what each asks, the star and the station it
 is about, what it pays, its day, and when it was fulfilled. All of it is in the
 [export](/lyrid/reference/accounts/) and goes with the account when you delete

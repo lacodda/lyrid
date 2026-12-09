@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { COVERAGE_SIDE, LIGHT_RADIUS, OPEN_FLOOR, READABLE, buildFog, chartLabels, chartedAt, listInFog, litAt, pickInFog, placeOpenNames, type Echo, type OpenStar, type PersonalSky } from './fog'
+import { COVERAGE_SIDE, LIGHT_RADIUS, OPEN_FLOOR, READABLE, buildFog, chartLabels, chartedAt, listInFog, litAt, pickInFog, placeOpenNames, seenAt, type Echo, type FarSight, type OpenStar, type PersonalSky } from './fog'
 import type { Label } from './labels'
 import type { Star } from './renderer'
 import type { Sky } from './tiles'
@@ -162,9 +162,9 @@ describe('the list of the view', () => {
       echoes: [echo(4, 5, 5, [2, 1]), echo(5, 900, 0, [3])],
     })
     expect(listInFog(fog, view)).toEqual([
-      { id: 2, x: 10, y: 10, name: 'Star 2', echoOf: null },
-      { id: 1, x: 0, y: 0, name: 'Star 1', echoOf: null },
-      { id: 4, x: 5, y: 5, name: null, echoOf: 'Star 2' },
+      { id: 2, x: 10, y: 10, name: 'Star 2', echoOf: null, read: false },
+      { id: 1, x: 0, y: 0, name: 'Star 1', echoOf: null, read: false },
+      { id: 4, x: 5, y: 5, name: null, echoOf: 'Star 2', read: false },
     ])
   })
 
@@ -187,7 +187,7 @@ describe('the names of open stars on the sky', () => {
   it('are written beside their stars, on the screen the way the sky is', () => {
     const fog = fogOf({ opened: [open(1, 100, 50)] })
     // y grows upward in the sky and downward on the screen.
-    expect(placeOpenNames(fog, camera, viewport, measure, 20)).toEqual([{ name: 'Star 1', x: 600 + 14, y: 350 }])
+    expect(placeOpenNames(fog, camera, viewport, measure, 20)).toEqual([{ name: 'Star 1', open: true, x: 600 + 14, y: 350 }])
   })
 
   it('leave out what is off the screen, or would run off its edge', () => {
@@ -213,5 +213,71 @@ describe('the echoes of an open star', () => {
     expect(fog.echoesOf.get(1)?.map(found => found.artistId)).toEqual([3, 4])
     expect(fog.echoesOf.get(2)?.map(found => found.artistId)).toEqual([3])
     expect(fog.echoesOf.get(99)).toBeUndefined()
+  })
+})
+
+describe('what the far instruments add', () => {
+  const genre: Label = { name: 'Techno', kind: 'genre', x: 500, y: 100, members: 10 }
+  const style: Label = { name: 'Dub Techno', kind: 'style', x: 500, y: 0, members: 5 }
+  const far: FarSight = {
+    field: 120,
+    looks: [{ x: 500, y: 0, threads: [[490, 0, 510, 5]] }],
+    readings: [
+      { id: 7, name: 'Read', x: -500, y: 0, read_at: '2026-12-09T10:00:00Z' },
+      { id: 1, name: 'Read, then heard', x: 0, y: 0, read_at: '2026-12-09T11:00:00Z' },
+    ],
+  }
+  const fog = buildFog(sky, { opened: [open(1, 0, 0)], echoes: [echo(7, -500, 0, [1])] }, null, far)
+
+  it('thins the dark of a field looked at, and opens nothing in it', () => {
+    const lit = litAt(fog, 500, 0)
+    expect(lit).toBeGreaterThan(0)
+    expect(lit).toBeLessThan(READABLE)
+    expect(pickInFog(fog, [field(9, 500, 0)], { x: 500, y: 0 }, 10)).toBeNull()
+    expect(litAt(fog, 500 + far.field * 1.1, 0)).toBe(0)
+  })
+
+  it('leaves the light of an open star inside the field as it was', () => {
+    const inside = buildFog(sky, { opened: [open(1, 500, 0)], echoes: [] }, null, far)
+    expect(litAt(inside, 500, 0)).toBe(1)
+  })
+
+  it('names the region of the field, and still charts nothing', () => {
+    expect(chartLabels([genre, style], fog, 'uncharted')).toEqual([genre, style])
+    expect(seenAt(fog, 500, 100)).toBe(true)
+    expect(seenAt(fog, 500, 130)).toBe(false)
+    expect(chartedAt(fog, 500, 0)).toBe(false)
+  })
+
+  it('hands the renderer the threads as it was given them', () => {
+    expect([...fog.threads]).toEqual([490, 0, 510, 5])
+  })
+
+  it('draws each star the threads join once, and all alike', () => {
+    const joined = { ...far, looks: [{ x: 500, y: 0, threads: [[490, 0, 510, 5], [510, 5, 500, 20]] as [number, number, number, number][] }] }
+    expect([...buildFog(sky, { opened: [], echoes: [] }, null, joined).hubs]).toEqual([490, 0, 1, 0, 510, 5, 1, 0, 500, 20, 1, 0])
+  })
+
+  it('lets a star a probe has read be picked in the dark, by its place', () => {
+    expect(pickInFog(buildFog(sky, { opened: [], echoes: [] }, null, far), [], { x: -500, y: 0 }, 5)?.artistId).toBe(7)
+  })
+
+  it('forgets a reading once the star is heard', () => {
+    expect([...fog.read.keys()]).toEqual([7])
+  })
+
+  it('lists a star read by its name, and its echo no longer as a silhouette', () => {
+    expect(listInFog(fog, { minX: -600, minY: -100, maxX: 100, maxY: 100 })).toEqual([
+      { id: 1, x: 0, y: 0, name: 'Star 1', echoOf: null, read: false },
+      { id: 7, x: -500, y: 0, name: 'Read', echoOf: null, read: true },
+    ])
+  })
+
+  it('writes the names read after the open ones, and as not open', () => {
+    const placed = placeOpenNames(fog, { x: 0, y: 0, scale: 0.5 }, { width: 1000, height: 800 }, name => name.length * 8, 20)
+    expect(placed.map(({ name, open }) => [name, open])).toEqual([
+      ['Star 1', true],
+      ['Read', false],
+    ])
   })
 })

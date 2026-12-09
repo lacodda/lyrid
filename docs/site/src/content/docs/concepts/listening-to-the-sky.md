@@ -1,6 +1,6 @@
 ---
 title: Listening to the sky
-description: The one player, the radio of a nebula, and the signal of the day.
+description: The one player, the radio of a nebula, the signal of the day, and the radio from the dark.
 ---
 
 The sky shows where music sits; listening is how you find out what it sounds
@@ -61,6 +61,14 @@ In the [exploration mode](/lyrid/concepts/two-modes/) the signal is picked up by
 the ship's antenna, bought with light - [the economy](/lyrid/concepts/the-economy/).
 Until the ship carries one, the button says so and leads to the upgrades.
 
+## The radio from the dark
+
+The same antenna picks up a second thing in the exploration mode: a random star from
+a part of the sky where you have heard nobody. It plays faintly, without a name
+and without a mark on the minimap, and gets louder as you move the sky towards
+it. [Instruments that see far](/lyrid/concepts/far-instruments/#the-radio-from-the-dark)
+says how it is found.
+
 ## When a channel will not play
 
 About a third of the channels in the canon do not play in an embedded player,
@@ -70,6 +78,8 @@ seconds:
 - a **radio** skips it and goes on to the next star;
 - the **signal** moves to the next star of the day's list — the same list for
   everyone, so it stays one signal;
+- the **radio from the dark** picks up another star, unless this one has sounded
+  already or you have reached it: then it stays, and says so;
 - a **card's channel** says it does not play outside YouTube; the link to it is
   on the card.
 

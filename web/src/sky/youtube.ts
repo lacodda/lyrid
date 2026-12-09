@@ -18,6 +18,9 @@ export interface YouTubePlayer {
   loadPlaylist(options: { list: string; listType: 'playlist'; index?: number }): void
   loadVideoById(videoId: string): void
   getPlaylist(): string[] | null
+  /** 0 to 100, whether or not the player is muted. */
+  getVolume(): number
+  setVolume(volume: number): void
   destroy(): void
 }
 

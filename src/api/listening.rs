@@ -68,6 +68,35 @@ pub struct Tuning {
     stars: Vec<Tuned>,
 }
 
+impl Tuning {
+    /// Up to `n` playable stars at random, each at most once.
+    pub(crate) fn draw(&self, n: usize) -> Vec<Station> {
+        rand::seq::index::sample(&mut rand::rng(), self.stars.len(), n.min(self.stars.len()))
+            .into_iter()
+            .map(|at| self.stars[at].station.clone())
+            .collect()
+    }
+
+    /// A tuning of exactly these stars, for the tests of what draws from one.
+    #[cfg(test)]
+    pub(crate) fn of(stations: Vec<Station>) -> Self {
+        Self {
+            layout: LayoutKey { id: 1, created: 0 },
+            brightest: 1.0,
+            stars: stations
+                .into_iter()
+                .map(|station| Tuned {
+                    station,
+                    brightness: 0.0,
+                    dark: true,
+                    genre: None,
+                    style: None,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// The current layout, as anything placing stars on it needs to know it.
 #[derive(Clone, Copy, Debug)]
 pub struct Sky {
@@ -75,11 +104,11 @@ pub struct Sky {
     pub brightest: f32,
 }
 
-/// Which layout a tuning was read from. The created-at time rides along with
+/// Which layout something held in memory was read from. The created-at time rides along with
 /// the id because a stand reseeded from a dump can bring the same id back
 /// with different stars behind it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct LayoutKey {
+pub(crate) struct LayoutKey {
     id: i16,
     created: i64,
 }
@@ -113,7 +142,8 @@ impl Dial {
         }))
     }
 
-    async fn tuning(&self, pool: &PgPool) -> sqlx::Result<Option<Arc<Tuning>>> {
+    /// Every playable star of the current layout, or `None` with no layout.
+    pub(crate) async fn tuning(&self, pool: &PgPool) -> sqlx::Result<Option<Arc<Tuning>>> {
         let mut connection = pool.acquire().await?;
         let Some(layout) = latest_layout(&mut connection).await? else {
             return Ok(None);
@@ -138,7 +168,7 @@ fn dark_after() -> usize {
     crate::layout::tiles::Plan::default().stars_at(1)
 }
 
-async fn latest_layout(connection: &mut PgConnection) -> sqlx::Result<Option<LayoutKey>> {
+pub(crate) async fn latest_layout(connection: &mut PgConnection) -> sqlx::Result<Option<LayoutKey>> {
     let row = sqlx::query_as::<_, (i16, i64)>(
         "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint
          FROM sky_layout ORDER BY created_at DESC LIMIT 1",
@@ -511,6 +541,7 @@ mod tests {
             public_url: "http://localhost:8080".to_string(),
             mailer: crate::mail::Mailer::Log,
             dial: Dial::default(),
+            shapes: crate::far::Shapes::default(),
             listenbrainz: crate::scrobbling::Client::new("http://127.0.0.1:1"),
         })
     }

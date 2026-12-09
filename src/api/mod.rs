@@ -10,6 +10,7 @@ pub mod changes;
 pub mod dossiers;
 pub mod economy;
 pub mod expedition;
+pub mod far;
 pub mod fog;
 pub mod letter;
 pub mod listening;

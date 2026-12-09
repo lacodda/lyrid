@@ -395,7 +395,7 @@ async fn port(conn: &mut PgConnection, mbid: Uuid) -> sqlx::Result<Port> {
 
 /// The routes of a star: its `reach` strongest neighbours on the sky shown,
 /// without the special purpose artists, in the order the echoes rank them.
-async fn routes(conn: &mut PgConnection, star: i32, reach: i64) -> sqlx::Result<Vec<Route>> {
+pub(crate) async fn routes(conn: &mut PgConnection, star: i32, reach: i64) -> sqlx::Result<Vec<Route>> {
     let rows = sqlx::query_as::<_, (i32, Uuid, f32, f32)>(
         "WITH shown AS MATERIALIZED (
              SELECT id, metric_id FROM sky_layout ORDER BY created_at DESC LIMIT 1
@@ -504,6 +504,33 @@ async fn uncharted(conn: &mut PgConnection, user: i32, from: Uuid) -> sqlx::Resu
         }
     }
     Ok(None)
+}
+
+/// Which of these stars lie in a sector with no thread into it: none of their
+/// neighbours on the sky shown is among `heard`.
+pub(crate) async fn uncharted_among(conn: &mut PgConnection, heard: &HashSet<i32>, stars: &[i32]) -> sqlx::Result<HashSet<i32>> {
+    let rows: Vec<(i32, Vec<i32>)> = sqlx::query_as(
+        "WITH shown AS MATERIALIZED (
+             SELECT metric_id FROM sky_layout ORDER BY created_at DESC LIMIT 1
+         )
+         SELECT star.id,
+                ARRAY(
+                    SELECT e.target_id FROM artist_similarity e
+                    WHERE e.metric_id = shown.metric_id AND e.source_id = star.id
+                    UNION ALL
+                    SELECT e.source_id FROM artist_similarity e
+                    WHERE e.metric_id = shown.metric_id AND e.target_id = star.id
+                )
+         FROM shown, unnest($1::int[]) AS star (id)",
+    )
+    .bind(stars)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|(_, around)| !around.iter().any(|other| heard.contains(other)))
+        .map(|(id, _)| id)
+        .collect())
 }
 
 /// Up to `limit` placed acts from the key `start` on, in key order, each with

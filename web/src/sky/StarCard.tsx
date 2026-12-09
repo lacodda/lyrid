@@ -305,9 +305,15 @@ function FogLine({ fog, artistId }: { fog: Fog; artistId: number }) {
     const date = new Date(open.openedAt).toLocaleDateString(resolved, { day: 'numeric', month: 'long', year: 'numeric' })
     return <p className="m-0 text-xs text-accent">{t('fog.litOn', { date })}</p>
   }
+  const read = fog.read.get(artistId)
   const reflecting = fog.echoes.get(artistId)?.of.map(id => fog.opened.get(id)?.name).find(name => name !== undefined)
   return (
     <p className="m-0 text-xs text-dim">
+      {read && (
+        <span className="block">
+          {t('fog.readOn', { date: new Date(read.read_at).toLocaleDateString(resolved, { day: 'numeric', month: 'long', year: 'numeric' }) })}
+        </span>
+      )}
       {reflecting !== undefined && <span className="block">{t('fog.echoOf', { name: reflecting })}</span>}
       {t('fog.unheard')}
     </p>

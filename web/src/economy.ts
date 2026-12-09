@@ -11,7 +11,17 @@
 import { refusalOf } from '@/refusal'
 
 /** What there is to buy: the ship's upgrades, bought with light, and the lenses, bought with research. */
-export type Item = 'scanner' | 'engine_1' | 'engine_2' | 'antenna' | 'hold_1' | 'hold_2' | 'era_lens' | 'time_machine'
+export type Item =
+  | 'scanner'
+  | 'engine_1'
+  | 'engine_2'
+  | 'antenna'
+  | 'probe_1'
+  | 'probe_2'
+  | 'hold_1'
+  | 'hold_2'
+  | 'era_lens'
+  | 'time_machine'
 
 export type Currency = 'light' | 'research'
 
@@ -81,7 +91,7 @@ export function owns(economy: Economy | null, item: Item): boolean {
 export interface Open {
   /** The spectrum on a star's card. */
   scanner: boolean
-  /** The signal of the day. */
+  /** The signal of the day, and the radio from the dark. */
   antenna: boolean
   /** The colours of the eras. */
   eraLens: boolean

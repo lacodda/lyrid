@@ -181,6 +181,21 @@ refusals! {
     EconomyUnreadable = "economy_unreadable", INTERNAL_SERVER_ERROR, "the light and research could not be read";
     PurchaseNotMade = "purchase_not_made", INTERNAL_SERVER_ERROR, "it could not be bought";
 
+    // -------------------------------------------------- the far instruments
+    /// No star within a field of the place an instrument was pointed at.
+    NothingThere = "nothing_there", CONFLICT, "there is no star near where that points";
+    /// An earlier look shows most of the same field, and is kept.
+    SeenAlready = "seen_already", CONFLICT, "the telescope has looked there already";
+    NoProbe = "no_probe", CONFLICT, "the ship carries no probe bay";
+    ProbesOut = "probes_out", CONFLICT, "every probe the bay can send is out";
+    /// Everything in the sector is heard, or read by an earlier probe.
+    NothingToRead = "nothing_to_read", CONFLICT, "there is nothing left in that sector for a probe to read";
+    NoAntenna = "no_antenna", CONFLICT, "the ship carries no antenna";
+    TelescopeUnreadable = "telescope_unreadable", INTERNAL_SERVER_ERROR, "what the telescope has seen could not be read";
+    LookNotTaken = "look_not_taken", INTERNAL_SERVER_ERROR, "the look could not be taken";
+    ProbesUnreadable = "probes_unreadable", INTERNAL_SERVER_ERROR, "the probes could not be read";
+    ProbeNotSent = "probe_not_sent", INTERNAL_SERVER_ERROR, "the probe could not be sent";
+
     // ------------------------------------------------------ listening
     ListeningUnreadable = "listening_unreadable", INTERNAL_SERVER_ERROR, "the listening could not be read";
     ListenBrainzTokenMalformed = "listenbrainz_token_malformed", BAD_REQUEST, "that does not look like a ListenBrainz token";
@@ -266,6 +281,21 @@ impl From<crate::economy::Refusal> for Refusal {
             crate::economy::Refusal::NeedsEarlier => Self::NeedsEarlier,
             crate::economy::Refusal::Short(crate::economy::Currency::Light) => Self::LightShort,
             crate::economy::Refusal::Short(crate::economy::Currency::Research) => Self::ResearchShort,
+        }
+    }
+}
+
+impl From<crate::far::Refusal> for Refusal {
+    fn from(declined: crate::far::Refusal) -> Self {
+        match declined {
+            crate::far::Refusal::NoShip => Self::NoShip,
+            crate::far::Refusal::NothingThere => Self::NothingThere,
+            crate::far::Refusal::SeenAlready => Self::SeenAlready,
+            crate::far::Refusal::LightShort => Self::LightShort,
+            crate::far::Refusal::NoProbe => Self::NoProbe,
+            crate::far::Refusal::ProbesOut => Self::ProbesOut,
+            crate::far::Refusal::NothingToRead => Self::NothingToRead,
+            crate::far::Refusal::NoAntenna => Self::NoAntenna,
         }
     }
 }

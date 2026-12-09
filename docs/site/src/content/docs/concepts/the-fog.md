@@ -5,16 +5,17 @@ description: What the exploration mode hides, what opens a star, what an echo is
 
 In the [exploration mode](/lyrid/concepts/two-modes/) the sky starts dark and you light it yourself, by listening.
 
-## Four states of a star
+## The states of a star
 
 | State | What you see | What you can do |
 | --- | --- | --- |
 | **Open** | A star at full strength with its name beside it, drawn at every zoom | Everything: it is listed in view, and its card says when you lit it |
 | **Lit** | A star in colour, because an open star - or [your ship's lamp](/lyrid/concepts/the-ship/) - is near enough to light it | Click it, read it, listen to it |
 | **Echo** | A dashed ring: one of the three closest unheard stars of an open one | Click it or follow it from the card of the star that reflects it |
+| **Read** | A violet ring with a name beside it: [a probe](/lyrid/concepts/far-instruments/#probes) has read it | Click it, read it, listen to it. It is listed as read and not heard |
 | **Dark** | A faint grey silhouette | Nothing yet. A click picks nothing, and the list of the view does not name it |
 
-The silhouettes stay visible so the dark keeps its size and its shape. Regions you have not been near read **uncharted** where a genre would be lettered, and the compass says so as well.
+The silhouettes stay visible so the dark keeps its size and its shape. Regions you have not been near read **uncharted** where a genre would be lettered, and the compass says so as well. Where [the telescope](/lyrid/concepts/far-instruments/#the-telescope) has looked, the names are written and the silhouettes stand out, joined by threads; the stars themselves stay dark.
 
 ## What opens a star
 

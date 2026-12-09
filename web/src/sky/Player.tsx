@@ -5,7 +5,8 @@ import { cn } from 'dowel-ui'
 import type { Nebula, Station } from '@/api'
 import { Button } from '@/components/ui/button'
 import { panelVariants, SectionLabel } from '@/components/ui/panel'
-import { heardClock, uploadIndex, type Listening } from './listening'
+import { faint, heardClock, uploadIndex, type HeardClock, type Listening } from './listening'
+import { FULL, gainOf, type Bearing, type Signal } from './signal'
 import { STATE, createPlayer, loadYouTube, type YouTubePlayer } from './youtube'
 
 interface Props {
@@ -14,8 +15,8 @@ interface Props {
   here: Nebula | null
   /** A line to say under the controls: why nothing played, or what failed. */
   note: string | null
-  /** True while the signal of the day is being asked for. */
-  tuning: boolean
+  /** Which signal is being asked for. */
+  tuning: 'signal' | 'dark' | null
   onRadio: (nebula: Nebula) => void
   onSignal: () => void
   /**
@@ -23,6 +24,13 @@ interface Props {
    * once the ship carries an antenna (ADR 0035); everywhere else, always.
    */
   antenna: boolean
+  /**
+   * Tunes the antenna to the dark: another star out of it each time. `null`
+   * where there is no dark to tune to, or no antenna yet (ADR 0036).
+   */
+  onDark: (() => void) | null
+  /** The signal from the dark as it is heard from where the view is, until it is reached. */
+  signal: Signal | null
   /** Opens the ship's upgrades, where the antenna is bought; `null` without a ship. */
   onUpgrades: (() => void) | null
   /** Steps a radio back or on. */
@@ -42,13 +50,13 @@ interface Props {
 }
 
 /**
- * The one player: idle, it offers the radio of where the view is and the
- * signal of the day; playing, it is the video, what is playing, and the way to
+ * The one player: idle, it offers the radio of where the view is, the signal of
+ * the day and, with an antenna, the radio from the dark; playing, it is the video, what is playing, and the way to
  * that star on the sky.
  */
 export function Player(props: Props) {
   const { t } = useTranslation()
-  const { listening, here, note, tuning, onRadio, onSignal, antenna, onUpgrades, onStop, className } = props
+  const { listening, here, note, tuning, onRadio, onSignal, antenna, onDark, onUpgrades, onStop, className } = props
 
   // The width of the column it heads on a phone: across the window under the
   // search box when it is upright (ADR 0031), down the left under the mark
@@ -77,14 +85,19 @@ export function Player(props: Props) {
             {here ? t('listen.radioOf', { name: here.name }) : t('listen.radio')}
           </Button>
           {antenna ? (
-            <Button size="sm" disabled={tuning} onClick={onSignal}>
-              {tuning ? t('listen.tuning') : t('listen.signal')}
+            <Button size="sm" disabled={tuning !== null} onClick={onSignal}>
+              {tuning === 'signal' ? t('listen.tuning') : t('listen.signal')}
             </Button>
           ) : (
             // Without an antenna there is no signal to pick up; the button
             // says so and leads to where one is bought.
             <Button size="sm" disabled={!onUpgrades} disabledReason={t('listen.needsAntenna')} onClick={onUpgrades ?? undefined}>
               {t('listen.signalLocked')}
+            </Button>
+          )}
+          {onDark && (
+            <Button size="sm" disabled={tuning !== null} onClick={onDark}>
+              {tuning === 'dark' ? t('listen.tuning') : t('listen.dark')}
             </Button>
           )}
         </div>
@@ -128,11 +141,74 @@ type Translate = ReturnType<typeof useTranslation>['t']
 function heading(listening: Listening, t: Translate): string {
   if (listening.kind === 'radio') return t('listen.radioOf', { name: listening.nebula.name })
   if (listening.kind === 'signal') return t('listen.signalHeading')
+  if (listening.kind === 'dark') return t('listen.dark')
   return t('listen.channel')
 }
 
+/** Where a signal comes from, in words. Spelt out key by key, so the locale check can read every one. */
+function bearingOf(bearing: Bearing, t: Translate): string {
+  switch (bearing) {
+    case 'n':
+      return t('listen.bearing.n')
+    case 'ne':
+      return t('listen.bearing.ne')
+    case 'e':
+      return t('listen.bearing.e')
+    case 'se':
+      return t('listen.bearing.se')
+    case 's':
+      return t('listen.bearing.s')
+    case 'sw':
+      return t('listen.bearing.sw')
+    case 'w':
+      return t('listen.bearing.w')
+    case 'nw':
+      return t('listen.bearing.nw')
+  }
+}
+
+/** Which way an arrow pointing up is turned for each bearing, in degrees clockwise. */
+const TURN: Record<Bearing, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 }
+
+/**
+ * A signal from the dark, until it is reached: how strong it is and which way
+ * to go, and nothing about whose it is.
+ */
+function Faint({ signal, tuning, onDark }: { signal: Signal; tuning: boolean; onDark: (() => void) | null }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        <span className="flex h-4 shrink-0 items-end gap-0.5" role="img" aria-label={t('listen.strength', { bars: signal.bars, full: FULL })}>
+          {Array.from({ length: FULL }, (_, index) => (
+            <span
+              key={index}
+              className={cn('w-1 rounded-[1px]', index < signal.bars ? 'bg-[#bda8fa]' : 'bg-line')}
+              style={{ height: `${String(((index + 1) / FULL) * 100)}%` }}
+            />
+          ))}
+        </span>
+        {/* Spoken as it changes: someone walking by the keyboard hears the
+            signal turn and knows to turn with it. */}
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-text" aria-live="polite">
+          <svg viewBox="0 0 12 12" className="size-3 shrink-0" style={{ rotate: `${String(TURN[signal.bearing])}deg` }} aria-hidden="true">
+            <path d="M6 1 L10 7 H7 V11 H5 V7 H2 Z" fill="#bda8fa" />
+          </svg>
+          {bearingOf(signal.bearing, t)}
+        </span>
+        {onDark && (
+          <Button variant="icon" size="icon-sm" disabled={tuning} onClick={onDark} aria-label={t('listen.another')}>
+            ⏭
+          </Button>
+        )}
+      </div>
+      <p className="m-0 text-2xs leading-relaxed text-dim">{t('listen.walk')}</p>
+    </div>
+  )
+}
+
 /** What is playing, and the way to it on the sky. */
-function Footer({ listening, onStep, onGo }: Props & { listening: Listening }) {
+function Footer({ listening, note, signal, tuning, onStep, onGo, onDark }: Props & { listening: Listening }) {
   const { t } = useTranslation()
   const station = listening.kind === 'channel' ? listening.station : listening.stations[listening.at]
   if (!station) return null
@@ -150,8 +226,10 @@ function Footer({ listening, onStep, onGo }: Props & { listening: Listening }) {
     )
   }
 
+  if (faint(listening)) return signal && <Faint signal={signal} tuning={tuning !== null} onDark={onDark} />
+
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <button
         type="button"
         className="min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-accent underline-offset-2 hover:underline"
@@ -169,6 +247,13 @@ function Footer({ listening, onStep, onGo }: Props & { listening: Listening }) {
           </Button>
         </>
       )}
+      {listening.kind === 'dark' && onDark && (
+        <Button variant="icon" size="icon-sm" disabled={tuning !== null} onClick={onDark} aria-label={t('listen.another')}>
+          ⏭
+        </Button>
+      )}
+      {/* Said until there is something newer to say: that the star is lit. */}
+      {listening.kind === 'dark' && !note && <p className="m-0 w-full text-2xs text-dim">{t('listen.reached')}</p>}
     </div>
   )
 }
@@ -196,13 +281,21 @@ const PATIENCE_MS = 6_000
  *
  * A radio plays one upload per star: the channel's uploads are cued, one of
  * the latest few is chosen, and when it ends the radio moves on. A channel or
- * the signal plays the uploads through, as the card's player always did.
+ * a signal plays the uploads through, as the card's player always did.
+ *
+ * A signal from the dark starts faint and grows as the listener comes nearer:
+ * the player's own volume, turned down to a share of what the listener had it
+ * at. Until it is reached its seconds do not count as listening either, or the
+ * star would light up on the sky and give away where it is (ADR 0036).
  */
-function Screen({ listening, onEnded, onBroken, onPlaying, onHeard }: Props & { listening: Listening }) {
+function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Props & { listening: Listening }) {
   const { t } = useTranslation()
   const station = listening.kind === 'channel' ? listening.station : listening.stations[listening.at]
   const single = listening.kind === 'radio'
   const seed = listening.kind === 'radio' ? listening.seed : 0
+
+  const distant = faint(listening)
+  const gain = distant ? gainOf(signal?.bars ?? 1) : 1
 
   const host = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
@@ -214,8 +307,29 @@ function Screen({ listening, onEnded, onBroken, onPlaying, onHeard }: Props & { 
     handlers.current = { onEnded, onBroken, onPlaying, onHeard }
   }, [onEnded, onBroken, onPlaying, onHeard])
 
+  // The player as it is now, for the signal to turn up while it plays.
+  // `own` is the volume the listener had it at, read once: after that the
+  // player answers with what it was last turned to here.
+  const sound = useRef<{ player: YouTubePlayer | null; clock: HeardClock | null; playing: boolean; own: number | null; gain: number; counts: boolean }>({
+    player: null,
+    clock: null,
+    playing: false,
+    own: null,
+    gain: 1,
+    counts: true,
+  })
+  useEffect(() => {
+    const now = sound.current
+    const turned = now.gain !== gain
+    now.gain = gain
+    now.counts = !distant
+    if (turned && now.player && now.own !== null) now.player.setVolume(Math.round(now.own * gain))
+    if (now.counts && now.playing) now.clock?.playing()
+  }, [gain, distant])
+
   useEffect(() => {
     if (!station) return
+    const now = sound.current
     const mount = document.createElement('div')
     host.current?.append(mount)
     let cancelled = false
@@ -225,6 +339,7 @@ function Screen({ listening, onEnded, onBroken, onPlaying, onHeard }: Props & { 
     let phase: 'cueing' | 'playing' = single ? 'cueing' : 'playing'
     let watchdog: number | undefined
     const heard = heardClock(() => handlers.current.onHeard(station))
+    now.clock = heard
 
     loadYouTube().then(
       api => {
@@ -234,12 +349,18 @@ function Screen({ listening, onEnded, onBroken, onPlaying, onHeard }: Props & { 
         watchdog = window.setTimeout(() => handlers.current.onBroken(), PATIENCE_MS)
         made = createPlayer(api, mount, {
           onReady: event => {
+            now.player = event.target
+            if (now.gain < 1) {
+              now.own ??= event.target.getVolume()
+              event.target.setVolume(Math.round(now.own * now.gain))
+            }
             if (single) event.target.cuePlaylist({ list: station.uploads, listType: 'playlist' })
             else event.target.loadPlaylist({ list: station.uploads, listType: 'playlist', index: 0 })
           },
           onStateChange: event => {
             window.clearTimeout(watchdog)
-            if (event.data === STATE.playing) heard.playing()
+            now.playing = event.data === STATE.playing
+            if (now.playing && now.counts) heard.playing()
             else heard.paused()
             if (event.data === STATE.cued && phase === 'cueing') {
               const uploads = event.target.getPlaylist() ?? []
@@ -273,6 +394,9 @@ function Screen({ listening, onEnded, onBroken, onPlaying, onHeard }: Props & { 
       cancelled = true
       window.clearTimeout(watchdog)
       heard.stop()
+      now.clock = null
+      now.player = null
+      now.playing = false
       made?.destroy()
       mount.remove()
     }

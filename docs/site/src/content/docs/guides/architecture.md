@@ -103,6 +103,8 @@ next to the code it constrains:
 - [0032 · The ship: routes, fuel read from what is new, and the blind jump](https://github.com/lacodda/lyrid/blob/main/docs/adr/0032-the-ship-and-its-fuel.md)
 - [0033 · A phone on its side](https://github.com/lacodda/lyrid/blob/main/docs/adr/0033-a-phone-on-its-side.md)
 - [0034 · The sky says why it failed, in the reader's words](https://github.com/lacodda/lyrid/blob/main/docs/adr/0034-the-sky-says-why-it-failed.md)
+- [0035 · Light guarded against forged listening, and what it buys](https://github.com/lacodda/lyrid/blob/main/docs/adr/0035-light-guarded-and-what-it-buys.md)
+- [0036 · Instruments that see into the dark, each limited by its own thing](https://github.com/lacodda/lyrid/blob/main/docs/adr/0036-instruments-that-see-into-the-dark.md)
 
 ## Releases
 

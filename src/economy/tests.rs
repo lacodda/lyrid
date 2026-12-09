@@ -30,6 +30,29 @@ fn the_engine_lengthens_the_reach_and_the_hold_carries_more_contracts() {
 }
 
 #[test]
+fn each_stage_of_the_bay_sends_one_more_probe() {
+    assert_eq!(Owned::default().probes(), 0);
+    assert_eq!(Owned::new([Item::Probe1]).probes(), 1);
+    assert_eq!(Owned::new([Item::Probe1, Item::Probe2]).probes(), 2);
+    assert_eq!(Owned::new([Item::Engine1, Item::Hold1]).probes(), 0, "only the bay sends them");
+}
+
+#[test]
+fn the_schema_sells_exactly_what_the_catalogue_does() {
+    let migration = include_str!("../../migrations/0023_far_instruments.sql");
+    let list = migration
+        .split("CHECK (item IN (")
+        .nth(1)
+        .and_then(|rest| rest.split("))").next())
+        .expect("0023 lists the items");
+    let mut sold: Vec<&str> = list.split(',').map(|item| item.trim().trim_matches('\'')).collect();
+    let mut catalogue: Vec<&str> = Item::ALL.iter().map(|item| item.key()).collect();
+    sold.sort_unstable();
+    catalogue.sort_unstable();
+    assert_eq!(sold, catalogue);
+}
+
+#[test]
 fn an_item_is_bought_once_in_order_and_paid_for_in_its_own_currency() {
     assert_eq!(can_buy(&economy(300, 0, &[]), Item::Scanner), Ok(()));
     assert_eq!(can_buy(&economy(299, 0, &[]), Item::Scanner), Err(Refusal::Short(Currency::Light)));
@@ -122,6 +145,25 @@ async fn light_is_what_was_gathered_less_what_was_spent() {
         .await
         .unwrap();
     assert_eq!(row, ("light".to_string(), Item::Scanner.price()));
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_look_through_the_telescope_is_spent_light_like_any_other() {
+    let Some(pool) = database().await else { return };
+    let mut tx = pool.begin().await.unwrap();
+    let user = explorer(&mut tx).await;
+    gathered(&mut tx, user, 350).await;
+    sqlx::query("INSERT INTO telescope_look (user_id, star_mbid, price) VALUES ($1, $2, 100)")
+        .bind(user)
+        .bind(Uuid::from_u128(rand::random()))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let economy = super::economy(&mut tx, user).await.unwrap().unwrap();
+    assert_eq!(economy.light, Account { earned: 350, spent: 100 });
+    // And it is gone: what is left no longer buys the scanner.
+    assert_eq!(buy(&mut tx, user, Item::Scanner).await.unwrap(), Err(Refusal::Short(Currency::Light)));
     tx.rollback().await.unwrap();
 }
 

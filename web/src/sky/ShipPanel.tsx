@@ -13,6 +13,7 @@ import {
   ConfirmDialogTitle,
 } from '@/components/ui/confirm-dialog'
 import { panelVariants, SectionLabel } from '@/components/ui/panel'
+import { probesOut, type Probes } from '@/far'
 import { affords, type Ship } from '@/ship'
 
 interface Props {
@@ -30,6 +31,12 @@ interface Props {
   light: number | null
   /** Opens the ship's upgrades. */
   onUpgrades: (() => void) | null
+  /** The probe bay, once it has answered; said only when there is one. */
+  probes: Probes | null
+  /** Raises the telescope or puts it away; `null` until it has answered. */
+  onTelescope: (() => void) | null
+  /** Whether the telescope is raised. */
+  raised: boolean
   className?: string
 }
 
@@ -46,14 +53,18 @@ interface Props {
  * way to the upgrades: the drive's reach is the engine's, and the light is
  * what listening gathered and nothing has spent yet (ADR 0035).
  *
+ * The telescope and the probes are raised from here and stand on their own
+ * (`FarPanel`): the panel says only how far the probe out has read.
+ *
  * A hop is made from the card of the star it goes to, because that is where a
  * person decides whether a star is worth the fuel; the panel shows the way to
  * those cards. A blind jump has no card to be made from, so it is made here,
  * and asked about first: it costs a third of the tank and may come to nothing.
  */
-export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, light, onUpgrades, className }: Props) {
+export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, light, onUpgrades, probes, onTelescope, raised, className }: Props) {
   const { t, i18n } = useTranslation()
   const [asking, setAsking] = useState(false)
+  const out = probes ? probesOut(probes)[0] : undefined
   const where = ship.star.name ? t('ship.at', { name: ship.star.name }) : t('ship.atUnknown')
 
   return (
@@ -93,6 +104,7 @@ export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, lig
       <p className="m-0 flex flex-wrap gap-x-2 text-2xs text-dim">
         {light !== null && <span className="text-light">{t('ship.light', { number: light.toLocaleString(i18n.resolvedLanguage ?? 'en') })}</span>}
         <span>{t('ship.reach', { count: ship.reach })}</span>
+        {probes && probes.bays > 0 && <span>{out ? t('ship.probeOut', { read: out.read, reads: out.reads }) : t('ship.probeReady')}</span>}
       </p>
       {ship.routes.length === 0 && <p className="m-0 text-2xs leading-relaxed text-dim">{t('ship.noRoutes')}</p>}
 
@@ -105,6 +117,11 @@ export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, lig
         {onUpgrades && (
           <Button size="sm" onClick={onUpgrades}>
             {t('ship.upgrades')}
+          </Button>
+        )}
+        {onTelescope && (
+          <Button size="sm" variant={raised ? 'soft' : 'ghost'} aria-pressed={raised} onClick={onTelescope}>
+            {t('ship.telescope')}
           </Button>
         )}
         <Button

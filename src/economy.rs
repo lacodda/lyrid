@@ -6,16 +6,17 @@
 //! - **Light** is how much a person listens: every paid listen in the ledger
 //!   (`scrobbling::light`). It buys the ship's **upgrades** -- an engine that
 //!   lengthens its reach, a scanner that reads a star's sound, an antenna that
-//!   picks up the signal of the day, a hold that carries more contracts.
+//!   picks up signals, a bay that sends probes, a hold that carries more
+//!   contracts -- and every look through the telescope (`far`).
 //! - **Research** is how well a person explores: what the contracts they
 //!   fulfilled paid (bank 44). It buys the observer's **lenses** -- the colours
 //!   of the eras and the time machine -- which the creative mode has open from
 //!   the start.
 //!
 //! **Neither balance is stored.** It is what was gathered, read from the
-//! ledger and the contracts, less what the log of purchases says was spent: a
-//! number kept beside them could only drift from them. An item is bought once
-//! and kept, at the price of its day. See ADR 0035.
+//! ledger and the contracts, less what the logs of purchases and of looks say
+//! was spent: a number kept beside them could only drift from them. An item is
+//! bought once and kept, at the price of its day. See ADR 0035.
 
 use std::collections::HashSet;
 
@@ -36,8 +37,15 @@ pub enum Item {
     Engine2,
     /// Reads a star's sound on its card: energy, tempo, mood (bank 12).
     Scanner,
-    /// Picks up the signal of the day in the exploration mode (bank 29).
+    /// Picks up the signal of the day and the radio from the dark in the
+    /// exploration mode (bank 29, 18).
     Antenna,
+    /// Sends a probe to read a sector while nobody is looking (bank 31).
+    #[serde(rename = "probe_1")]
+    Probe1,
+    /// Keeps a second one out at the same time.
+    #[serde(rename = "probe_2")]
+    Probe2,
     /// Carries a second contract of the day.
     #[serde(rename = "hold_1")]
     Hold1,
@@ -70,11 +78,13 @@ impl Currency {
 impl Item {
     /// Every item, in the order the catalogue lists them: the upgrades, then
     /// the lenses, the cheaper of each pair first.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::Scanner,
         Self::Engine1,
         Self::Engine2,
         Self::Antenna,
+        Self::Probe1,
+        Self::Probe2,
         Self::Hold1,
         Self::Hold2,
         Self::EraLens,
@@ -88,6 +98,8 @@ impl Item {
             Self::Engine2 => "engine_2",
             Self::Scanner => "scanner",
             Self::Antenna => "antenna",
+            Self::Probe1 => "probe_1",
+            Self::Probe2 => "probe_2",
             Self::Hold1 => "hold_1",
             Self::Hold2 => "hold_2",
             Self::EraLens => "era_lens",
@@ -118,7 +130,9 @@ impl Item {
         match self {
             Self::Scanner => 300,
             Self::Hold1 => 400,
+            Self::Probe1 => 500,
             Self::Engine1 | Self::Antenna => 600,
+            Self::Probe2 => 1000,
             Self::Hold2 => 1200,
             Self::Engine2 => 1500,
             Self::EraLens => 20,
@@ -131,6 +145,7 @@ impl Item {
         match self {
             Self::Engine2 => Some(Self::Engine1),
             Self::Hold2 => Some(Self::Hold1),
+            Self::Probe2 => Some(Self::Probe1),
             _ => None,
         }
     }
@@ -159,6 +174,12 @@ impl Owned {
     /// stage of the hold.
     pub fn contracts_per_day(&self) -> i16 {
         1 + i16::from(u8::from(self.has(Item::Hold1)) + u8::from(self.has(Item::Hold2)))
+    }
+
+    /// How many probes can be out at once: none without a bay, and one for
+    /// each stage of it.
+    pub fn probes(&self) -> i64 {
+        i64::from(u8::from(self.has(Item::Probe1)) + u8::from(self.has(Item::Probe2)))
     }
 }
 
@@ -243,12 +264,15 @@ pub async fn economy(conn: &mut PgConnection, user: i32) -> sqlx::Result<Option<
     read(conn, user).await.map(Some)
 }
 
-/// The two accounts and what was bought, as the records stand.
-async fn read(conn: &mut PgConnection, user: i32) -> sqlx::Result<Economy> {
-    let (light, research): (i64, i64) = sqlx::query_as(
+/// The two accounts and what was bought, as the records stand. Nothing is
+/// settled first, so research may lag a contract just fulfilled; light never
+/// does.
+pub(crate) async fn read(conn: &mut PgConnection, user: i32) -> sqlx::Result<Economy> {
+    let (light, research, looks): (i64, i64, i64) = sqlx::query_as(
         "SELECT
              (SELECT COALESCE(sum(light), 0)::bigint FROM listen WHERE user_id = $1),
-             (SELECT COALESCE(sum(reward), 0)::bigint FROM contract WHERE user_id = $1 AND done_at IS NOT NULL)",
+             (SELECT COALESCE(sum(reward), 0)::bigint FROM contract WHERE user_id = $1 AND done_at IS NOT NULL),
+             (SELECT COALESCE(sum(price), 0)::bigint FROM telescope_look WHERE user_id = $1)",
     )
     .bind(user)
     .fetch_one(&mut *conn)
@@ -267,7 +291,7 @@ async fn read(conn: &mut PgConnection, user: i32) -> sqlx::Result<Economy> {
     Ok(Economy {
         light: Account {
             earned: light,
-            spent: spent(Currency::Light),
+            spent: spent(Currency::Light) + looks,
         },
         research: Account {
             earned: research,
