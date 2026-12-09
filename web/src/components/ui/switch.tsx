@@ -53,7 +53,7 @@ export function Switch({ children, className, ...props }: SwitchProps) {
         'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-line-2 bg-soft',
         'transition-colors duration-quick ease-out',
         'hover:border-accent',
-        'data-[checked]:border-accent data-[checked]:bg-accent',
+        'data-[checked]:border-accent data-[checked]:bg-accent data-[checked]:forced-selected',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
         'disabled:cursor-not-allowed disabled:opacity-50',
         children === undefined && className,
@@ -62,7 +62,9 @@ export function Switch({ children, className, ...props }: SwitchProps) {
     >
       <Base.Thumb
         className={cn(
-          'size-3.5 rounded-full bg-dim shadow-lift',
+          // In a contrast theme the thumb is ink, and the checked track the
+          // system's selection: its position is the state, so it has to show.
+          'size-3.5 rounded-full bg-dim shadow-lift forced-fill',
           'transition-[transform,background-color] duration-quick ease-out',
           'translate-x-0.5 data-[checked]:translate-x-4.5',
           'data-[checked]:bg-on-accent',

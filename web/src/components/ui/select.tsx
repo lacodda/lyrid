@@ -75,6 +75,8 @@ export const selectItemVariants = cva([
   // Base UI marks the item under the pointer or the keyboard the same way,
   // so one rule covers both and they cannot disagree.
   'data-[highlighted]:bg-soft data-[highlighted]:text-text',
+  // Where the keyboard is, in a contrast theme too.
+  'data-[highlighted]:forced-selected',
   // What is already chosen has to be visible in the list, and colour alone
   // will not do it: `text-text` on an item that is already `text-text` says
   // nothing. The tick below is the state; this is the emphasis that goes with

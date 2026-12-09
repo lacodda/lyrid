@@ -49,7 +49,7 @@ export const trackVariants = cva('relative w-full overflow-hidden rounded-full',
   defaultVariants: { size: 'md' },
 })
 
-export const trackSegmentVariants = cva('absolute top-0 h-full', {
+export const trackSegmentVariants = cva('absolute top-0 h-full forced-datum', {
   variants: {
     tone: {
       /* The subject: work done, the band you are standing in. */
@@ -59,7 +59,7 @@ export const trackSegmentVariants = cva('absolute top-0 h-full', {
        * bar says only that you are not at zero. */
       past: 'bg-accent/40',
       /* Ahead, or simply not the subject: a break, a band not yet reached. */
-      idle: 'bg-line-2',
+      idle: 'bg-edge',
       /* Status, for a stretch that is itself a state rather than a quantity. */
       good: 'bg-good',
       warn: 'bg-warn',
@@ -138,7 +138,7 @@ export function Track({
     <div
       role="img"
       aria-label={label}
-      className={cn(trackVariants({ size }), 'bg-soft', className)}
+      className={cn(trackVariants({ size }), 'bg-soft forced-edge', className)}
       {...props}
     >
       {placed.map((geometry, index) => {
@@ -167,7 +167,7 @@ export function Track({
          * as half a step further along than it is. */
         <span
           style={{ left: `${at}%` }}
-          className="absolute top-1/2 h-2.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-bg ring-2 ring-text"
+          className="absolute top-1/2 h-2.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-bg ring-2 ring-text forced-fill"
         />
       )}
     </div>

@@ -54,6 +54,9 @@ export const menuItemVariants = cva(
     // Base UI marks the item under the pointer or the keyboard the same way,
     // so one rule covers both and they cannot disagree.
     'data-[highlighted]:bg-soft data-[highlighted]:text-text',
+    // The highlight is where the keyboard is, and in a contrast theme a fill
+    // is nothing: the system's own selection says it there.
+    'data-[highlighted]:forced-selected',
     'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
     '[&_svg:not([class*=size-])]:size-3.5 [&_svg]:shrink-0',
   ],

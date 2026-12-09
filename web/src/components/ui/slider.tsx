@@ -114,13 +114,13 @@ export function Slider({ showValue = false, getThumbLabel, getValueText, classNa
       >
         <Base.Track
           className={cn(
-            'relative rounded-full bg-soft',
+            'relative rounded-full bg-soft forced-edge',
             // Four pixels drawn: the line's weight for a track, as kilna's
             // player drew it; the thumb is what is grabbed.
             vertical ? 'h-full w-1' : 'h-1 w-full',
           )}
         >
-          <Base.Indicator className={cn('rounded-full bg-accent', vertical ? 'w-full' : 'h-full')} />
+          <Base.Indicator className={cn('rounded-full bg-accent forced-selected', vertical ? 'w-full' : 'h-full')} />
           {Array.from({ length: thumbCount }, (_, index) => (
             <Base.Thumb
               key={index}
@@ -128,7 +128,7 @@ export function Slider({ showValue = false, getThumbLabel, getValueText, classNa
               getAriaLabel={nameThumb}
               getAriaValueText={getValueText}
               className={cn(
-                'size-4 rounded-full bg-accent shadow-lift',
+                'size-4 rounded-full bg-accent shadow-lift forced-fill',
                 'transition-[box-shadow,transform] duration-quick ease-out',
                 'hover:scale-110',
                 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',

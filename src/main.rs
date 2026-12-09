@@ -116,6 +116,12 @@ enum ImportCommand {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // First of all, because every command may reach out over TLS and ureq has
+    // no provider of its own here. The only refusal is that one is installed
+    // already, and nothing ran before this.
+    #[expect(deprecated, reason = "sqlx and lettre are on ring too: the three move to aws-lc-rs together or not at all")]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
     // Loaded before the logger so RUST_LOG can live in .env too. A missing
     // file is normal: in production the environment is set by the deployment.
     match dotenvy::dotenv() {

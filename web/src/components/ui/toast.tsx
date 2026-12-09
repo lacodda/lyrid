@@ -1,6 +1,7 @@
 import { Toast as Base } from '@base-ui/react/toast'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'dowel-ui'
+import { ScrollArea } from './scroll-area'
 
 /*
  * Toast.
@@ -68,13 +69,14 @@ export function ToastTitle({ className, ...props }: Base.Title.Props) {
 }
 
 /** The sentence under it, and the toast's `aria-describedby`. The part that
- * scrolls when the sentence is longer than the window. */
+ * scrolls when the sentence is longer than the window - under the line's
+ * overlay bar, so the one toast that runs long does not wrap its sentence
+ * again around a strip of browser bar. */
 export function ToastDescription({ className, ...props }: Base.Description.Props) {
   return (
-    <Base.Description
-      className={cn('mt-0.5 min-h-0 overflow-y-auto overscroll-contain text-xs text-dim', className)}
-      {...props}
-    />
+    <ScrollArea render={<div />} orientation="vertical" className="mt-0.5 min-h-0" viewportClassName="overscroll-contain">
+      <Base.Description className={cn('text-xs text-dim', className)} {...props} />
+    </ScrollArea>
   )
 }
 

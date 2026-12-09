@@ -30,7 +30,7 @@ flate2 = "1.1"
 # rustls with ring and the platform trust store, to match what sqlx already
 # pulls in: a second crypto provider in one binary is two implementations of
 # the same thing, and rustls refuses to guess which one to install.
-lettre = { version = "0.11.24", default-features = false, features = ["tokio1-rustls", "smtp-transport", "builder", "ring", "rustls-platform-verifier"] }
+lettre = { version = "0.11.26", default-features = false, features = ["tokio1-rustls", "smtp-transport", "builder", "ring", "rustls-platform-verifier"] }
 # Already in the tree through axum and csv; named here because the Wikidata
 # pass looks for a key in every line of a terabyte and a half before parsing.
 memchr = "2.8"
@@ -39,8 +39,11 @@ memchr = "2.8"
 # columns lyrid counts are fetched.
 parquet = { version = "60.2.0", default-features = false, features = ["zstd"] }
 quick-xml = "0.42"
-rand = "0.10.4"
-serde = { version = "1.0.229", features = ["derive"] }
+rand = "0.10.5"
+# Only to say which crypto provider the process uses (see `main`): ring, the
+# one sqlx and lettre bring already.
+rustls = { version = "0.23.48", default-features = false, features = ["ring"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.154"
 sqlx = { version = "0.9", features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "uuid", "time"] }
 tar = "0.4.46"
@@ -54,7 +57,10 @@ tower = { version = "0.5.3", features = ["util"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace", "set-header"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-ureq = "3.5"
+# Without its default provider, which from 3.6 is aws-lc-rs: a second crypto
+# implementation in the binary, and one whose build wants cmake, which the
+# image the stand is built from does not have. It takes the process's own.
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 # v5: a listen from a Last.fm file is identified by a UUID derived from its
 # names, so the same file uploaded twice is the same rows.
 uuid = { version = "1.29.3", features = ["serde", "v5"] }

@@ -263,7 +263,7 @@ export function ComboboxChip({ className, ...props }: Base.Chip.Props) {
     <Base.Chip
       className={cn(
         'flex items-center gap-1 rounded-sm bg-soft px-1.5 py-0.5 text-xs text-text',
-        'outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent',
+        'outline-none data-[highlighted]:bg-accent-soft data-[highlighted]:text-accent data-[highlighted]:forced-selected',
         className,
       )}
       {...props}
