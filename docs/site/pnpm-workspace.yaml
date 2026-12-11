@@ -8,3 +8,9 @@ verifyDepsBeforeRun: install
 onlyBuiltDependencies:
   - esbuild
   - sharp
+# css-what below 8.1.0 carries three advisories (GHSA-4x64-245j-54h4,
+# GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff), and svgo 4.1 - astro's, for the
+# site's icons - still asks for ^7. Version 8 has the same API and is ESM, as
+# both of its users here are. Drop this once svgo asks for 8 itself.
+overrides:
+  css-what: ^8.1.0
