@@ -273,6 +273,8 @@ export interface LabelDossier {
   /** Releases per year, over all the label's official releases. */
   chronology: YearCount[]
   roster: Roster<LabelMember>
+  /** How many of the roster have a channel: what the label's radio plays from. */
+  on_air: number
   sound: Sound[]
   /** Where the roster comes from. */
   scenes: SceneRef[]
@@ -288,6 +290,8 @@ export interface SceneDossier {
   /** Acts beginning per year. */
   chronology: YearCount[]
   roster: Roster<SceneMember>
+  /** How many of the roster have a channel: what the scene's radio plays from. */
+  on_air: number
   sound: Sound[]
   /** The labels the scene's people released on. */
   labels: LabelRef[]
@@ -367,6 +371,15 @@ export interface Nebula {
   kind: 'genre' | 'style'
 }
 
+/**
+ * What a radio is the radio of: a nebula, or a station with a dossier of its
+ * own -- a label or a scene, whose roster is what plays.
+ *
+ * Each is named by what its address asks for: a nebula by its name, a station
+ * by its id, with the name carried along for the player to say.
+ */
+export type RadioSource = Nebula | { kind: 'label'; id: number; name: string } | { kind: 'scene'; qid: number; name: string }
+
 /** A star that can be played: where it is, and its channel's uploads. */
 export interface Station {
   id: number
@@ -378,13 +391,25 @@ export interface Station {
   uploads: string
 }
 
+/** Where a radio's queue is asked for. */
+export function radioAddress(source: RadioSource, seed: number): string {
+  switch (source.kind) {
+    case 'label':
+      return `/api/labels/${String(source.id)}/radio?seed=${String(seed)}`
+    case 'scene':
+      return `/api/scenes/${String(source.qid)}/radio?seed=${String(seed)}`
+    case 'genre':
+    case 'style':
+      return `/api/radio?${new URLSearchParams({ name: source.name, kind: source.kind, seed: String(seed) }).toString()}`
+  }
+}
+
 /**
- * A nebula's radio: its stars with a channel, bright ones more often, in an
- * order the seed makes repeatable. Empty when the nebula has no channels.
+ * A radio's queue: the source's stars with a channel, bright ones more often,
+ * in an order the seed makes repeatable. Empty when nobody there has one.
  */
-export async function fetchRadio(nebula: Nebula, seed: number, signal?: AbortSignal): Promise<Station[]> {
-  const query = new URLSearchParams({ name: nebula.name, kind: nebula.kind, seed: String(seed) })
-  const response = await fetch(`/api/radio?${query.toString()}`, { signal })
+export async function fetchRadio(source: RadioSource, seed: number, signal?: AbortSignal): Promise<Station[]> {
+  const response = await fetch(radioAddress(source, seed), { signal })
   if (!response.ok) throw await refusalOf(response)
   const body = (await response.json()) as { stations: Station[] }
   return body.stations

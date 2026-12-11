@@ -4,18 +4,20 @@
  * There is one player in the product, not one per card: a channel started from
  * a card keeps playing while the listener flies to another star, which is what
  * listening to the sky means. Four things can be on it — one artist's
- * channel, a nebula's radio, the signal of the day, or a signal from the dark —
+ * channel, the radio of a nebula or of a station, the signal of the day, or a
+ * signal from the dark —
  * and they differ only in what happens around the music, so they are one state
  * with four kinds.
  */
 
-import type { Nebula, Station } from '@/api'
+import type { RadioSource, Station } from '@/api'
 
 export type Listening = { kind: 'channel'; station: Station } | RadioListening | SignalListening | DarkListening
 
 export interface RadioListening {
   kind: 'radio'
-  nebula: Nebula
+  /** What it is the radio of: a nebula, a label or a scene. */
+  source: RadioSource
   /** Every station queued so far, played or not, in order. */
   stations: Station[]
   /** The one playing. */
@@ -144,7 +146,7 @@ export const RECENT = 12
  * A spent radio carried on into a fresh queue.
  *
  * The fresh queue is drawn with a new seed, so it may open on a star that has
- * just played; those are dropped from it. A nebula smaller than that window
+ * just played; those are dropped from it. A roster smaller than that window
  * would drop everything, and then repeating is the only way to keep playing —
  * so the fresh queue is taken whole rather than the radio falling silent.
  */
@@ -165,6 +167,88 @@ export function refill(radio: RadioListening, fresh: readonly Station[], seed: n
  */
 export function follows(openCard: number | null, playing: Station | null): boolean {
   return openCard !== null && playing !== null && openCard === playing.id
+}
+
+/**
+ * Stations in a row that may fail before a radio gives up on YouTube.
+ *
+ * Measured over two hundred queued stations, from a quarter of a station's
+ * channels will not play embedded (Sub Pop) to more than half (Motown), where
+ * eight in a row -- what this used to be -- came up on the first radio
+ * tried. Twelve happens there about once in a thousand.
+ */
+const LOST_AFTER = 12
+
+/**
+ * Whether a radio has run out of road, given the stars that have failed since
+ * something last played: `lost` is YouTube out of reach, `mute` is a radio so
+ * small that every star of it has been tried and none of them plays.
+ *
+ * Stars rather than failures are counted, because a small radio comes round
+ * again: two dead channels of three fail three times in a row without the
+ * third having been asked.
+ */
+export function givesUp(radio: RadioListening, broken: ReadonlySet<number>): 'lost' | 'mute' | null {
+  if (broken.size >= LOST_AFTER) return 'lost'
+  return radio.stations.every(station => broken.has(station.id)) ? 'mute' : null
+}
+
+/**
+ * The stations worth trying: those not already known to be silent, or all of
+ * them when nothing else is left.
+ *
+ * Whether a channel plays outside YouTube does not change within a visit, and
+ * a small radio comes round to the same dead ones every few songs. Each costs
+ * its whole wait again unless it is remembered.
+ */
+export function worthTrying(stations: readonly Station[], silent: ReadonlySet<number>): Station[] {
+  const left = stations.filter(station => !silent.has(station.id))
+  return left.length > 0 ? left : [...stations]
+}
+
+/**
+ * The playlist of a channel's uploads without its Shorts.
+ *
+ * A channel's `UU…` playlist holds everything it has uploaded, so a radio that
+ * plays one of the latest few met vertical clips in place of songs. YouTube
+ * keeps the same uploads without them under `UULF…`, which it documents
+ * nowhere: about a quarter of the channels that play have no such list, and
+ * say so by not answering. So it is asked first and the full list stands
+ * behind it (ADR 0037).
+ */
+export function longForm(uploads: string): string {
+  return uploads.replace(/^UU/, 'UULF')
+}
+
+/** How long to wait for each of a channel's two lists, in milliseconds. */
+export interface Patience {
+  /** For the uploads without Shorts, before the full list is asked for. */
+  long: number
+  /** For the full list, before the channel is given up on. */
+  all: number
+}
+
+/**
+ * How long a channel may stay silent before it is given up on, once the player
+ * is ready to be asked.
+ *
+ * A channel whose uploads cannot be listed -- closed, emptied, or kept from
+ * embedding -- does not answer at all: no state, no error, a black box for as
+ * long as anyone waits. Measured on some two hundred channels, a live one
+ * answers within a second of being asked, so four seconds in all is room to
+ * spare, and with so many dead ones every second here is a second of silence
+ * between songs. Both lists share the four: asking for the second while the
+ * first is still on its way does no harm, since whichever arrives is played.
+ *
+ * On a slow network everything takes longer, and how long the player itself
+ * took to load (`loaded`, in milliseconds) says how slow it is: on a throttled
+ * 3G the player took 2.8 s and the list 2.3 s more. So the wait grows with it,
+ * to a ceiling -- a channel that will not play is still one to leave.
+ */
+export function patience(loaded: number): Patience {
+  const whole = Math.min(Math.max(4_000, loaded * 4), 15_000)
+  const long = whole * 0.3
+  return { long, all: whole - long }
 }
 
 /** How far back into a channel's uploads a radio reaches for one song. */

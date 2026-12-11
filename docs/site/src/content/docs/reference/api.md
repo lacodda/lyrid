@@ -231,6 +231,7 @@ the roster sits on the sky, and where to go next. `id` is Discogs's own.
     "listed": [{ "id": 15390, "name": "Carl Craig", "releases": 65, "first_year": 1997, "last_year": 2025 }],
     "map": [[15390, -67.9, -215.6, 0.09]]
   },
+  "on_air": 0,
   "sound": [{ "name": "Techno", "is_style": true, "artists": 17 }],
   "scenes": [{ "qid": 12439, "name": "Detroit", "artists": 5 }]
 }
@@ -249,6 +250,9 @@ the roster sits on the sky, and where to go next. `id` is Discogs's own.
   is `[id, x, y, brightness]` for every placed member, brightness as the sky
   draws it (the square root of listeners over the brightest star's). `size`
   counts every placed member.
+- **`on_air`** is how many of them have a channel to play: what
+  [the label's radio](#get-apilabelsidradioseed-and-get-apiscenesqidradioseed)
+  plays from, and 0 where there is none to offer.
 - **`sound`** is the roster's main styles — the same "main" the sky's names and
   the radio read — or its main genres when it has no styles; **`scenes`** is
   where the roster comes from.
@@ -275,6 +279,7 @@ item without its `Q`.
     "listed": [{ "id": 12651, "name": "The Hollies", "born": false, "begin_year": 1963, "end_year": null }],
     "map": [[12651, 6.8, 1.9, 0.79]]
   },
+  "on_air": 22,
   "sound": [{ "name": "Indie Rock", "is_style": true, "artists": 21 }],
   "labels": [{ "id": 26126, "name": "EMI", "artists": 37 }]
 }
@@ -285,7 +290,8 @@ born (P19); `formed` and `born` count the two apart, and each member says which.
 The roster is ordered by brightness — a place has no weight of its own to rank
 people by. `chronology` counts members by the year they began: formation for a
 group, birth for a person, as MusicBrainz dates them. `labels` are the labels
-the scene's people released on, by how many of them did.
+the scene's people released on, by how many of them did. `on_air` is how many have
+a channel to play, as on a label.
 
 `404` for a place nobody on this sky comes from.
 
@@ -383,10 +389,32 @@ alike — are read once per layout into memory and filtered per request, so this
 answers in milliseconds; see
 [ADR 0016](https://github.com/lacodda/lyrid/blob/main/docs/adr/0016-listening-to-the-sky.md).
 
+## `GET /api/labels/{id}/radio?seed=…` and `GET /api/scenes/{qid}/radio?seed=…`
+
+The radio of a station: its roster's stars with a channel, in the order to play
+them, fifty at most. The same answer as a nebula's, with `kind` saying `label` or
+`scene` and `name` the one the dossier is headed with.
+
+```json
+{
+  "name": "Motown",
+  "kind": "label",
+  "stations": [
+    { "id": 29, "mbid": "1ee18fb3-18a6-4c7f-8ba0-bc41cdd0462e", "name": "Stevie Wonder", "x": -5.64, "y": 11.19, "uploads": "UUGD7CfG3JgZF52QpIRivV1Q" }
+  ]
+}
+```
+
+The whole roster is on the air, not only the sixty names a dossier lists, whatever
+anybody's main style is. The order is the same weighted shuffle. `404` for a
+station the canon does not hold, with the dossier's own refusal; a known one with
+no channels is `200` with no stations - the case `on_air` tells ahead of time.
+See [ADR 0037](https://github.com/lacodda/lyrid/blob/main/docs/adr/0037-the-radio-of-a-station.md).
+
 ## `GET /api/signal?day=YYYY-MM-DD`
 
 The signal of the day: a faint star with a channel, the same for everyone on the
-same day, with the next four behind it.
+same day, with the next seven behind it.
 
 ```json
 {
@@ -402,7 +430,7 @@ levels of the tile pyramid draw — so the signal is a star that only shows once
 the view has closed in. `day` is the listener's own calendar date, so the signal
 turns over at their midnight; anything but a real date written `YYYY-MM-DD` is a
 `400`. The first star is the day's signal; the others are the fallback, in the
-same order for everyone, for when a channel will not play — about a third will
+same order for everyone, for when a channel will not play — nearly half will
 not, embedded. `stars` is empty when nothing on this sky is both faint and
 playable.
 

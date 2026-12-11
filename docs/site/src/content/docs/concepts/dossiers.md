@@ -25,6 +25,10 @@ answers the same three questions for any station, and then points onwards.
   axis as the chart above it, so a bar lies under the history it is part of. A
   label's roster is ranked by releases on the label; a place has no weight of its
   own, so its people are ranked by how bright they are on the sky.
+- **Its radio.** The station's people, one song each, in
+  [the one player](/lyrid/concepts/listening-to-the-sky/#the-radio-of-a-station).
+  Beside the button is how many of them have a channel to play; a station where
+  nobody has one says so.
 - **Its sound**, as the roster's main styles — the same "main" the names on the
   sky and the radio use.
 - **Where next.** A label points to its owner, its imprints and the places its

@@ -1,6 +1,7 @@
-//! Listening to the sky: the radio of a nebula, and the signal of the day.
+//! Listening to the sky: the radio of a nebula or of a station, and the signal
+//! of the day.
 //!
-//! Both play the artists' own `YouTube` channels, through the uploads playlist
+//! All of them play the artists' own `YouTube` channels, through the uploads playlist
 //! ADR 0011 settled on -- the canon links an artist to a channel, not a
 //! recording to a service, so what plays is a star, not a track.
 //!
@@ -13,23 +14,29 @@
 //! are read once per layout into a [`Tuning`], and a radio or a signal is a
 //! filter over it.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Json, Router, routing::get};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use tokio::sync::Mutex;
 
 use crate::api::artists::channel_of;
+use crate::api::dossiers::plain_name;
 use crate::api::refusal::Refusal;
 use crate::app::AppState;
 use crate::layout::tiles::brightness;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/api/radio", get(radio)).route("/api/signal", get(signal))
+    Router::new()
+        .route("/api/radio", get(radio))
+        .route("/api/labels/{id}/radio", get(label_radio))
+        .route("/api/scenes/{qid}/radio", get(scene_radio))
+        .route("/api/signal", get(signal))
 }
 
 /// A star that can be played: where it is, and what to play.
@@ -280,20 +287,12 @@ const RADIO_MIN: usize = 8;
 /// genre are these: the style, which is the nearer name, when its radio has
 /// enough to play -- otherwise the genre, when it has anything at all.
 fn playable(stars: &[Tuned], genre: Option<&str>, style: Option<&str>) -> Option<Nebula> {
-    let size = |kind: Kind, name: &str| {
-        stars
-            .iter()
-            .filter(|star| match kind {
-                Kind::Genre => star.genre.as_deref() == Some(name),
-                Kind::Style => star.style.as_deref() == Some(name),
-            })
-            .count()
-    };
-    let nebula = |kind: Kind, name: &str| Nebula { name: name.to_string(), kind };
+    let size = |kind: Kind, name: &str| nebula(stars, name, kind).count();
+    let offer = |kind: Kind, name: &str| Nebula { name: name.to_string(), kind };
     if let Some(style) = style.filter(|style| size(Kind::Style, style) >= RADIO_MIN) {
-        return Some(nebula(Kind::Style, style));
+        return Some(offer(Kind::Style, style));
     }
-    genre.filter(|genre| size(Kind::Genre, genre) > 0).map(|genre| nebula(Kind::Genre, genre))
+    genre.filter(|genre| size(Kind::Genre, genre) > 0).map(|genre| offer(Kind::Genre, genre))
 }
 
 /// The radio a card offers: its star's main style or genre, by [`playable`].
@@ -350,11 +349,39 @@ struct RadioQuery {
     seed: u64,
 }
 
+/// The seed of a queue, where the address already says whose radio it is.
+#[derive(Deserialize)]
+struct SeedQuery {
+    seed: u64,
+}
+
+/// What a radio is the radio of: a name written on the sky, or a roster that
+/// has a dossier.
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+enum Source {
+    Genre,
+    Style,
+    Label,
+    Scene,
+}
+
+impl From<Kind> for Source {
+    fn from(kind: Kind) -> Self {
+        match kind {
+            Kind::Genre => Self::Genre,
+            Kind::Style => Self::Style,
+        }
+    }
+}
+
+/// One shape for every radio, whatever it is the radio of: the player that
+/// takes the queue is one player.
 #[derive(Serialize)]
 struct Radio {
     name: String,
-    kind: Kind,
-    /// In the order to play them. Empty when the nebula has no channels.
+    kind: Source,
+    /// In the order to play them. Empty when nobody here has a channel.
     stations: Vec<Station>,
 }
 
@@ -381,13 +408,13 @@ async fn radio(State(state): State<AppState>, Query(query): Query<RadioQuery>) -
     match state.dial.tuning(&state.pool).await {
         Ok(tuning) => {
             let stations = tuning
-                .map(|tuning| queue(&tuning.stars, &query.name, query.kind, query.seed))
+                .map(|tuning| queue(nebula(&tuning.stars, &query.name, query.kind), query.seed))
                 .unwrap_or_default();
             (
                 StatusCode::OK,
                 Json(Radio {
                     name: query.name,
-                    kind: query.kind,
+                    kind: query.kind.into(),
                     stations,
                 }),
             )
@@ -397,7 +424,110 @@ async fn radio(State(state): State<AppState>, Query(query): Query<RadioQuery>) -
     }
 }
 
-/// The members of a nebula, in the order a radio plays them.
+/// A station whose people can be played: a label, or a scene. The two that
+/// have a dossier, and the rosters are the dossiers' own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Roster {
+    Label(i32),
+    Scene(i32),
+}
+
+impl Roster {
+    /// The name the station's dossier is headed with, or `None` when the
+    /// canon has no such station.
+    async fn name(self, db: impl PgExecutor<'_>) -> sqlx::Result<Option<String>> {
+        match self {
+            Self::Label(id) => {
+                let name = sqlx::query_scalar::<_, String>("SELECT name FROM label WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(db)
+                    .await?;
+                Ok(name.map(|name| plain_name(&name).to_string()))
+            }
+            Self::Scene(qid) => {
+                let name = sqlx::query_scalar::<_, Option<String>>("SELECT label FROM wikidata_item WHERE qid = $1")
+                    .bind(qid)
+                    .fetch_optional(db)
+                    .await?;
+                Ok(name.flatten())
+            }
+        }
+    }
+
+    /// Everyone on the station, on the sky or not. The tuning holds placed
+    /// stars only, so meeting the two is what leaves the sky's.
+    async fn members(self, db: impl PgExecutor<'_>) -> sqlx::Result<HashSet<i32>> {
+        let (sql, id) = match self {
+            Self::Label(id) => ("SELECT artist_id FROM label_artist WHERE label_id = $1", id),
+            Self::Scene(qid) => ("SELECT artist_id FROM artist_fact WHERE origin_qid = $1", qid),
+        };
+        Ok(sqlx::query_scalar::<_, i32>(sql).bind(id).fetch_all(db).await?.into_iter().collect())
+    }
+}
+
+/// How many of a station's people its radio plays from: what its dossier
+/// offers the radio by.
+pub(crate) async fn on_air(pool: &PgPool, dial: &Dial, roster: Roster) -> sqlx::Result<usize> {
+    let Some(tuning) = dial.tuning(pool).await? else {
+        return Ok(0);
+    };
+    let members = roster.members(pool).await?;
+    Ok(among(&tuning.stars, &members).count())
+}
+
+/// The radio of a label: its roster's stars with a channel, in the order a
+/// nebula's radio would play them.
+async fn label_radio(State(state): State<AppState>, Path(id): Path<i32>, Query(query): Query<SeedQuery>) -> Response {
+    roster_radio(&state, Roster::Label(id), query.seed).await
+}
+
+/// The radio of a scene: the same, for who comes from a place.
+async fn scene_radio(State(state): State<AppState>, Path(qid): Path<i32>, Query(query): Query<SeedQuery>) -> Response {
+    roster_radio(&state, Roster::Scene(qid), query.seed).await
+}
+
+async fn roster_radio(state: &AppState, roster: Roster, seed: u64) -> Response {
+    let (kind, missing) = match roster {
+        Roster::Label(_) => (Source::Label, Refusal::NoSuchLabel),
+        Roster::Scene(_) => (Source::Scene, Refusal::NoSuchScene),
+    };
+    let name = match roster.name(&state.pool).await {
+        Ok(Some(name)) => name,
+        // As with a nebula: a station the canon does not have is a wrong
+        // address, and an empty queue would read as a quiet one.
+        Ok(None) => return missing.into_response(),
+        Err(error) => return unreadable(&error),
+    };
+    let stations = async {
+        let Some(tuning) = state.dial.tuning(&state.pool).await? else {
+            return Ok(Vec::new());
+        };
+        let members = roster.members(&state.pool).await?;
+        Ok(queue(among(&tuning.stars, &members), seed))
+    };
+    match stations.await {
+        Ok(stations) => (StatusCode::OK, Json(Radio { name, kind, stations })).into_response(),
+        Err(error) => unreadable(&error),
+    }
+}
+
+/// The playable stars of a nebula: those whose main genre or style it is.
+fn nebula<'a>(stars: &'a [Tuned], name: &'a str, kind: Kind) -> impl Iterator<Item = &'a Tuned> {
+    stars.iter().filter(move |star| {
+        let main = match kind {
+            Kind::Genre => star.genre.as_deref(),
+            Kind::Style => star.style.as_deref(),
+        };
+        main == Some(name)
+    })
+}
+
+/// The playable stars of a roster.
+fn among<'a>(stars: &'a [Tuned], members: &'a HashSet<i32>) -> impl Iterator<Item = &'a Tuned> {
+    stars.iter().filter(|star| members.contains(&star.station.id))
+}
+
+/// A radio's stars, in the order it plays them.
 ///
 /// A weighted shuffle (Efraimidis and Spirakis): each star draws a uniform
 /// `u` and is ranked by `ln(u) / w`, which puts a star of weight `w` ahead of
@@ -405,16 +535,8 @@ async fn radio(State(state): State<AppState>, Query(query): Query<RadioQuery>) -
 /// star's brightness with a floor under it -- the radio favours the stars the
 /// sky draws bright, and the floor keeps the faint ones on the air rather than
 /// never reached.
-fn queue(stars: &[Tuned], name: &str, kind: Kind, seed: u64) -> Vec<Station> {
-    let mut members: Vec<(f64, &Tuned)> = stars
-        .iter()
-        .filter(|star| {
-            let main = match kind {
-                Kind::Genre => star.genre.as_deref(),
-                Kind::Style => star.style.as_deref(),
-            };
-            main == Some(name)
-        })
+fn queue<'a>(members: impl Iterator<Item = &'a Tuned>, seed: u64) -> Vec<Station> {
+    let mut members: Vec<(f64, &Tuned)> = members
         .map(|star| {
             let weight = f64::from(star.brightness.max(RADIO_FLOOR));
             (unit(seed, star.station.id).ln() / weight, star)
@@ -445,11 +567,11 @@ struct Signal {
     stars: Vec<Station>,
 }
 
-/// How many stars a signal carries. Measured on the canon, about a third of
-/// the channels will not play in an embedded player -- silently, with no
-/// error -- so a single star would leave the signal mute one day in three.
-/// Five in a row are mute about one day in two hundred.
-const SIGNAL_CANDIDATES: usize = 5;
+/// How many stars a signal carries. Measured on the canon, nearly half of the
+/// channels will not play in an embedded player -- silently, with no error --
+/// so a single star would leave the signal mute every other day. Eight in a
+/// row are mute about one day in four hundred.
+const SIGNAL_CANDIDATES: usize = 8;
 
 /// The signal of the day: one dark, playable star, the same for everyone on
 /// the same day -- with the next few behind it, in the same order for
@@ -566,18 +688,30 @@ mod tests {
     #[test]
     fn a_radio_plays_only_its_own_nebula() {
         let stars = [star(1, 0.5, "Soul", false), star(2, 0.5, "Disco", false), star(3, 0.5, "Soul", false)];
-        let ids: Vec<i32> = queue(&stars, "Soul", Kind::Style, 7).iter().map(|s| s.id).collect();
+        let ids: Vec<i32> = queue(nebula(&stars, "Soul", Kind::Style), 7).iter().map(|s| s.id).collect();
         assert_eq!(ids.len(), 2);
         assert!(!ids.contains(&2), "Disco is not Soul: {ids:?}");
         // The same name as a genre is a different nebula.
-        assert_eq!(queue(&stars, "Soul", Kind::Genre, 7), Vec::new());
-        assert_eq!(queue(&stars, "Funk / Soul", Kind::Genre, 7).len(), 3);
+        assert_eq!(queue(nebula(&stars, "Soul", Kind::Genre), 7), Vec::new());
+        assert_eq!(queue(nebula(&stars, "Funk / Soul", Kind::Genre), 7).len(), 3);
+    }
+
+    #[test]
+    fn a_stations_radio_plays_its_roster_whatever_the_sound() {
+        let stars = [star(1, 0.5, "Soul", false), star(2, 0.5, "Disco", false), star(3, 0.5, "Soul", false)];
+        // 9 is on the roster and has no channel: nothing to play, and no gap.
+        let roster = HashSet::from([1, 2, 9]);
+        let mut ids: Vec<i32> = queue(among(&stars, &roster), 7).iter().map(|s| s.id).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(among(&stars, &roster).count(), 2, "what the dossier offers is what the radio plays");
+        assert_eq!(queue(among(&stars, &HashSet::new()), 7), Vec::new());
     }
 
     #[test]
     fn the_same_seed_is_the_same_queue_and_another_seed_is_not() {
         let stars: Vec<Tuned> = (1..=40).map(|id| star(id, 0.3, "Soul", false)).collect();
-        let order = |seed| queue(&stars, "Soul", Kind::Style, seed).iter().map(|s| s.id).collect::<Vec<_>>();
+        let order = |seed| queue(nebula(&stars, "Soul", Kind::Style), seed).iter().map(|s| s.id).collect::<Vec<_>>();
         assert_eq!(order(11), order(11));
         assert_ne!(order(11), order(12));
     }
@@ -589,7 +723,7 @@ mod tests {
         // first about 5% of the time.
         let mut stars = vec![star(1, 1.0, "Soul", false)];
         stars.extend((2..=20).map(|id| star(id, RADIO_FLOOR, "Soul", false)));
-        let first = (0..2000).filter(|seed| queue(&stars, "Soul", Kind::Style, *seed)[0].id == 1).count();
+        let first = (0..2000).filter(|seed| queue(nebula(&stars, "Soul", Kind::Style), *seed)[0].id == 1).count();
         // 1.0 against nineteen stars of 0.05: the hub leads about half the time.
         assert!(first > 800, "the hub led only {first} of 2000 radios");
         // And the faint ones are still played rather than starved.
@@ -618,7 +752,7 @@ mod tests {
     #[test]
     fn a_queue_stops_at_its_length() {
         let stars: Vec<Tuned> = (1..=120).map(|id| star(id, 0.3, "Soul", false)).collect();
-        let played = queue(&stars, "Soul", Kind::Style, 1);
+        let played = queue(nebula(&stars, "Soul", Kind::Style), 1);
         assert_eq!(played.len(), RADIO_LENGTH);
         let mut ids: Vec<i32> = played.iter().map(|s| s.id).collect();
         ids.sort_unstable();
@@ -684,6 +818,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn a_stations_radio_needs_a_number_and_a_seed() {
+        for path in [
+            "/api/labels/motown/radio?seed=1",
+            "/api/scenes/Q18125/radio?seed=1",
+            "/api/labels/1/radio",
+            "/api/scenes/1/radio?seed=soul",
+        ] {
+            let response = app().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
+        }
     }
 
     #[tokio::test]
@@ -800,9 +947,50 @@ mod tests {
         assert!(tuning.stars[1].dark, "the third brightest is past the two lit ones");
         assert!((tuning.brightest - 9.0).abs() < 1e-6, "the hub is the brightest placed star");
         assert_eq!(
-            queue(&tuning.stars, "Fixture Disco", Kind::Style, 3).iter().map(|s| s.id).collect::<Vec<_>>(),
+            queue(nebula(&tuning.stars, "Fixture Disco", Kind::Style), 3)
+                .iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>(),
             vec![faint]
         );
+
+        // A label and a scene holding the same three stars: the two with a
+        // channel are on the air, the one without is not, and the name is the
+        // one the dossier is headed with.
+        let (label, scene) = (2_000_000_201, 2_000_000_202);
+        sqlx::query("INSERT INTO label (id, name) VALUES ($1, 'Fixture Records (2)')")
+            .bind(label)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO wikidata_item (qid, label) VALUES ($1, 'Fixture Town')")
+            .bind(scene)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        for id in [hub, faint, silent] {
+            sqlx::query("INSERT INTO label_artist (label_id, artist_id, releases) VALUES ($1, $2, 1)")
+                .bind(label)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO artist_fact (artist_id, origin_qid) VALUES ($1, $2)")
+                .bind(id)
+                .bind(scene)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        for (roster, name) in [(Roster::Label(label), "Fixture Records"), (Roster::Scene(scene), "Fixture Town")] {
+            assert_eq!(roster.name(&mut *tx).await.unwrap().as_deref(), Some(name));
+            let members = roster.members(&mut *tx).await.unwrap();
+            assert_eq!(members.len(), 3, "{roster:?}");
+            let mut playing: Vec<i32> = queue(among(&tuning.stars, &members), 3).iter().map(|s| s.id).collect();
+            playing.sort_unstable();
+            assert_eq!(playing, vec![hub, faint], "{roster:?}");
+        }
+        assert_eq!(Roster::Label(label + 9).name(&mut *tx).await.unwrap(), None);
 
         tx.rollback().await.unwrap();
     }

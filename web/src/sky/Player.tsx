@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from 'dowel-ui'
 
-import type { Nebula, Station } from '@/api'
+import type { Nebula, RadioSource, Station } from '@/api'
+import type { Dossier } from './location'
 import { Button } from '@/components/ui/button'
 import { panelVariants, SectionLabel } from '@/components/ui/panel'
-import { faint, heardClock, uploadIndex, type HeardClock, type Listening } from './listening'
+import { faint, heardClock, longForm, patience, uploadIndex, type HeardClock, type Listening } from './listening'
 import { FULL, gainOf, type Bearing, type Signal } from './signal'
 import { STATE, createPlayer, loadYouTube, type YouTubePlayer } from './youtube'
 
@@ -45,6 +46,8 @@ interface Props {
   onHeard: (station: Station) => void
   /** Flies to the star that is playing and opens it. */
   onGo: (station: Station) => void
+  /** Opens the dossier of the station whose radio is playing. */
+  onDossier: (target: Dossier) => void
   onStop: () => void
   className?: string
 }
@@ -114,7 +117,7 @@ export function Player(props: Props) {
     <section className={panel} aria-labelledby="listen-heading">
       <div className="flex items-center gap-2">
         <SectionLabel id="listen-heading" className="min-w-0 flex-1 truncate text-dim">
-          {heading(listening, t)}
+          <Heading listening={listening} onDossier={props.onDossier} />
         </SectionLabel>
         {listening.kind === 'radio' && (
           <span className="shrink-0 font-mono text-2xs text-dim">
@@ -138,11 +141,39 @@ export function Player(props: Props) {
 
 type Translate = ReturnType<typeof useTranslation>['t']
 
-function heading(listening: Listening, t: Translate): string {
-  if (listening.kind === 'radio') return t('listen.radioOf', { name: listening.nebula.name })
+/** The page behind a radio: a label and a scene have one, a nebula does not. */
+function dossierOf(source: RadioSource): Dossier | null {
+  if (source.kind === 'label') return { kind: 'label', id: source.id }
+  if (source.kind === 'scene') return { kind: 'scene', qid: source.qid }
+  return null
+}
+
+/**
+ * What is on, in the player's heading. The radio of a label or a scene leads
+ * back to its dossier, which closed when the radio started: YouTube's player
+ * is not to be covered, and the page would have stood right over it.
+ */
+function Heading({ listening, onDossier }: { listening: Listening; onDossier: (target: Dossier) => void }) {
+  const { t } = useTranslation()
   if (listening.kind === 'signal') return t('listen.signalHeading')
   if (listening.kind === 'dark') return t('listen.dark')
-  return t('listen.channel')
+  if (listening.kind === 'channel') return t('listen.channel')
+  const { source } = listening
+  const words = t('listen.radioOf', { name: source.name })
+  const dossier = dossierOf(source)
+  if (!dossier) return words
+  return (
+    <button
+      type="button"
+      // `caption` again, because a button takes neither the case nor the
+      // spacing of the heading it stands in.
+      className="caption min-w-0 cursor-pointer truncate underline-offset-2 hover:text-text hover:underline"
+      title={t('listen.openStation', { name: source.name })}
+      onClick={() => onDossier(dossier)}
+    >
+      {words}
+    </button>
+  )
 }
 
 /** Where a signal comes from, in words. Spelt out key by key, so the locale check can read every one. */
@@ -259,15 +290,15 @@ function Footer({ listening, note, signal, tuning, onStep, onGo, onDark }: Props
 }
 
 /**
- * How long a channel may stay silent before it is given up on.
+ * How long the player itself may take to load before that is said.
  *
- * A channel whose uploads cannot be listed -- closed, emptied, or kept from
- * embedding -- does not answer at all: no state, no error, a black box for as
- * long as anyone waits. Measured on 25 channels, the live ones answered within
- * 2.4 s of the player being made; six seconds leaves room for a slow network
- * and is short enough that a radio skipping one does not feel stopped.
+ * Its own limit, and a long one, because until the player is ready its silence
+ * is about the network and not about the channel. The two used to share six
+ * seconds, and on a slow line -- players seen ready after 3 to 17 s -- the
+ * radio passed over channel after channel that would have played. Nothing is
+ * skipped here: a player that is ready late still plays.
  */
-const PATIENCE_MS = 6_000
+const LOADING_MS = 30_000
 
 /**
  * The video: a YouTube player of its own for each star.
@@ -281,7 +312,10 @@ const PATIENCE_MS = 6_000
  *
  * A radio plays one upload per star: the channel's uploads are cued, one of
  * the latest few is chosen, and when it ends the radio moves on. A channel or
- * a signal plays the uploads through, as the card's player always did.
+ * a signal plays the uploads through, as the card's player always did. Either
+ * way the uploads are asked for without their Shorts first, and whole when
+ * that list does not answer: the one second request a player that has loaded
+ * nothing yet does take.
  *
  * A signal from the dark starts faint and grows as the listener comes nearer:
  * the player's own volume, turned down to a share of what the listener had it
@@ -338,24 +372,45 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
     // video has been asked for, and its end is the radio's cue to move on.
     let phase: 'cueing' | 'playing' = single ? 'cueing' : 'playing'
     let watchdog: number | undefined
+    let wait = patience(0)
+    const ask = (player: YouTubePlayer, list: string) => {
+      if (single) player.cuePlaylist({ list, listType: 'playlist' })
+      else player.loadPlaylist({ list, listType: 'playlist', index: 0 })
+    }
+    // The full list, once and only while the one without Shorts is what was
+    // asked for: `false` when there is nothing further to fall back on.
+    let whole = false
+    const askWhole = (player: YouTubePlayer): boolean => {
+      if (whole) return false
+      whole = true
+      window.clearTimeout(watchdog)
+      watchdog = window.setTimeout(() => handlers.current.onBroken(), wait.all)
+      ask(player, station.uploads)
+      return true
+    }
     const heard = heardClock(() => handlers.current.onHeard(station))
     now.clock = heard
 
     loadYouTube().then(
       api => {
         if (cancelled) return
-        // Any word from the player lifts this; silence past it is a channel
-        // that will not play here -- a radio moves on, a channel says so.
-        watchdog = window.setTimeout(() => handlers.current.onBroken(), PATIENCE_MS)
+        const asked = performance.now()
+        watchdog = window.setTimeout(() => setFailed(true), LOADING_MS)
         made = createPlayer(api, mount, {
           onReady: event => {
+            window.clearTimeout(watchdog)
+            setFailed(false)
             now.player = event.target
             if (now.gain < 1) {
               now.own ??= event.target.getVolume()
               event.target.setVolume(Math.round(now.own * now.gain))
             }
-            if (single) event.target.cuePlaylist({ list: station.uploads, listType: 'playlist' })
-            else event.target.loadPlaylist({ list: station.uploads, listType: 'playlist', index: 0 })
+            // Any word from the player lifts the watch; silence past both
+            // lists is a channel that will not play here -- a radio moves on,
+            // a channel says so.
+            wait = patience(performance.now() - asked)
+            watchdog = window.setTimeout(() => askWhole(event.target), wait.long)
+            ask(event.target, longForm(station.uploads))
           },
           onStateChange: event => {
             window.clearTimeout(watchdog)
@@ -366,7 +421,9 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
               const uploads = event.target.getPlaylist() ?? []
               const video = uploads[uploadIndex(seed, station.id, uploads.length)]
               if (!video) {
-                handlers.current.onBroken()
+                // A channel of nothing but Shorts has an empty list of
+                // the rest, and still has something to play.
+                if (!askWhole(event.target)) handlers.current.onBroken()
                 return
               }
               phase = 'playing'

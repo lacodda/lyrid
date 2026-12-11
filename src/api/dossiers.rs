@@ -22,7 +22,7 @@ use axum::{Json, Router, routing::get};
 use serde::Serialize;
 use sqlx::PgPool;
 
-use crate::api::listening::{Dial, Sky};
+use crate::api::listening::{self, Dial, Sky};
 use crate::api::refusal::Refusal;
 use crate::app::AppState;
 use crate::layout::tiles::brightness;
@@ -58,6 +58,9 @@ struct LabelDossier {
     /// The label's output year by year, over all its official releases.
     chronology: Vec<YearCount>,
     roster: Roster<LabelMember>,
+    /// How many of the roster the label's radio plays from: those with a
+    /// channel. None is no radio to offer.
+    on_air: usize,
     sound: Vec<Sound>,
     /// Where the roster comes from: the scenes this label draws on.
     scenes: Vec<SceneRef>,
@@ -76,6 +79,8 @@ struct SceneDossier {
     /// When the scene's acts began, year by year.
     chronology: Vec<YearCount>,
     roster: Roster<SceneMember>,
+    /// How many of the roster the scene's radio plays from, as on a label.
+    on_air: usize,
     sound: Vec<Sound>,
     /// The labels the scene's people released on.
     labels: Vec<LabelRef>,
@@ -227,6 +232,7 @@ async fn load_label(pool: &PgPool, dial: &Dial, id: i32) -> sqlx::Result<Option<
     .collect();
 
     let (roster, members) = label_roster(pool, dial, id).await?;
+    let on_air = listening::on_air(pool, dial, listening::Roster::Label(id)).await?;
 
     let sound = sound(pool, &members).await?;
     let scenes = scenes_of(pool, &members).await?;
@@ -248,6 +254,7 @@ async fn load_label(pool: &PgPool, dial: &Dial, id: i32) -> sqlx::Result<Option<
         sublabels,
         chronology,
         roster,
+        on_air,
         sound,
         scenes,
     }))
@@ -369,6 +376,7 @@ async fn load_scene(pool: &PgPool, dial: &Dial, qid: i32) -> sqlx::Result<Option
 
     let sound = sound(pool, &members).await?;
     let labels = labels_of(pool, &members).await?;
+    let on_air = listening::on_air(pool, dial, listening::Roster::Scene(qid)).await?;
 
     Ok(Some(SceneDossier {
         qid,
@@ -378,6 +386,7 @@ async fn load_scene(pool: &PgPool, dial: &Dial, qid: i32) -> sqlx::Result<Option
         born,
         chronology,
         roster: Roster { size, listed, map },
+        on_air,
         sound,
         labels,
     }))

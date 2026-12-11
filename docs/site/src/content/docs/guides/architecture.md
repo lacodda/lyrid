@@ -105,6 +105,7 @@ next to the code it constrains:
 - [0034 · The sky says why it failed, in the reader's words](https://github.com/lacodda/lyrid/blob/main/docs/adr/0034-the-sky-says-why-it-failed.md)
 - [0035 · Light guarded against forged listening, and what it buys](https://github.com/lacodda/lyrid/blob/main/docs/adr/0035-light-guarded-and-what-it-buys.md)
 - [0036 · Instruments that see into the dark, each limited by its own thing](https://github.com/lacodda/lyrid/blob/main/docs/adr/0036-instruments-that-see-into-the-dark.md)
+- [0037 · The radio of a station, and a channel without its Shorts](https://github.com/lacodda/lyrid/blob/main/docs/adr/0037-the-radio-of-a-station.md)
 
 ## Releases
 

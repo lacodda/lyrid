@@ -6,9 +6,12 @@ import {
   type DarkListening,
   faint,
   follows,
+  givesUp,
   HEARD_AFTER_MS,
   heardClock,
   localDay,
+  longForm,
+  patience,
   RECENT,
   RECENT_UPLOADS,
   refill,
@@ -16,13 +19,14 @@ import {
   stepRadio,
   type RadioListening,
   uploadIndex,
+  worthTrying,
 } from './listening'
 
 const station = (id: number): Station => ({ id, mbid: `mbid-${String(id)}`, name: `Star ${String(id)}`, x: id, y: -id, uploads: `UU${String(id)}` })
 
 const radio = (ids: number[], at: number): RadioListening => ({
   kind: 'radio',
-  nebula: { name: 'Soul', kind: 'style' },
+  source: { name: 'Soul', kind: 'style' },
   stations: ids.map(station),
   at,
   seed: 1,
@@ -94,6 +98,60 @@ describe('carrying a spent radio into a fresh queue', () => {
   it('repeats rather than falling silent in a nebula smaller than the window', () => {
     const next = refill(radio([1, 2], 1), [2, 1].map(station), 3)
     expect(next.stations.slice(2).map(s => s.id)).toEqual([2, 1])
+  })
+})
+
+describe('when a radio gives up', () => {
+  it('carries on past a few dead channels, and stops when YouTube is out of reach', () => {
+    const wide = radio(
+      Array.from({ length: 50 }, (_, index) => index + 1),
+      0
+    )
+    const first = (count: number) => new Set(wide.stations.slice(0, count).map(s => s.id))
+    expect(givesUp(wide, first(11))).toBeNull()
+    expect(givesUp(wide, first(12))).toBe('lost')
+  })
+
+  it('stops once every star of a small one has been tried, and not before', () => {
+    // Queued twice over, as a roster smaller than the window is: the third
+    // star is what decides, however many times the other two come round.
+    const small = radio([1, 2, 3, 1, 2, 3], 4)
+    expect(givesUp(small, new Set([1, 2]))).toBeNull()
+    expect(givesUp(small, new Set([1, 2, 3]))).toBe('mute')
+  })
+})
+
+describe('the channels known to be silent', () => {
+  it('are passed over while there is anything else to play', () => {
+    expect(worthTrying([1, 2, 3].map(station), new Set([2])).map(s => s.id)).toEqual([1, 3])
+  })
+
+  it('are tried again rather than leaving a radio with nothing', () => {
+    expect(worthTrying([1, 2].map(station), new Set([1, 2])).map(s => s.id)).toEqual([1, 2])
+  })
+})
+
+describe('the two lists of a channel', () => {
+  it('asks for the uploads without Shorts by the same channel id', () => {
+    expect(longForm('UUBVqdwqJHO5fSQskJb8BljA')).toBe('UULFBVqdwqJHO5fSQskJb8BljA')
+    // Only the prefix: a channel id may well hold the letters again.
+    expect(longForm('UUaaUUaaUUaaUUaaUUaaUUaa')).toBe('UULFaaUUaaUUaaUUaaUUaaUUaa')
+  })
+
+  it('costs a dead channel less than the one list did', () => {
+    const { long, all } = patience(350)
+    expect(long + all).toBe(4_000)
+    // The slowest live answer measured, for each list, came within a second.
+    expect(long).toBeGreaterThan(1_000)
+    expect(all).toBeGreaterThan(2_000)
+  })
+
+  it('waits longer where the player itself was slow to load, up to a ceiling', () => {
+    const slow = patience(2_800)
+    // Throttled 3G: the list came 2.3 s after a player that took 2.8.
+    expect(slow.long).toBeGreaterThan(2_400)
+    const { long, all } = patience(17_000)
+    expect(long + all).toBe(15_000)
   })
 })
 

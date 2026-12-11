@@ -43,10 +43,10 @@ import { HALO_SHAPES, type HaloShape, type Instruments as InstrumentSettings } f
 import { Player } from '@/sky/Player'
 import { Sheet } from '@/sky/Sheet'
 import { aimInto, clearMiddle, FAR_ASIDE, freeRoom, pointedAt, sheetPlace, useLayout, type Room } from '@/sky/layout'
-import { anotherSignal, faint, follows, localDay, newSeed, refill, sounding, stepRadio, type Listening } from '@/sky/listening'
+import { anotherSignal, faint, follows, givesUp, localDay, newSeed, refill, sounding, stepRadio, worthTrying, type Listening } from '@/sky/listening'
 import { signalFrom } from '@/sky/signal'
 import { useRegion } from '@/sky/region'
-import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type Nebula, type Station } from '@/api'
+import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type RadioSource, type Station } from '@/api'
 import { AccountPanel } from '@/AccountPanel'
 import { ListeningPanel } from '@/ListeningPanel'
 import { fetchHeardStars, fetchListening, type Listening as Scrobbles, type PlacedStar, type Youth } from '@/scrobbling'
@@ -193,10 +193,14 @@ export function App() {
   // bringing back what they turned off.
   const generation = useRef(0)
 
-  // Stations in a row that would not play. One or two is a channel taken
-  // down; many is YouTube out of reach, and a radio skipping its whole queue in
-  // seconds helps nobody.
-  const brokenRun = useRef(0)
+  // The stars that would not play since something last did. One or two is a
+  // channel taken down; many is YouTube out of reach, and a radio skipping its
+  // whole queue in seconds helps nobody (see `givesUp`).
+  const broken = useRef(new Set<number>())
+  // The channels this visit has found silent, for the queues to come. A star
+  // joins them only once another has played after it: silence before that may
+  // as well be the connection.
+  const silent = useRef(new Set<number>())
   // The last star that really sounded, which is what tells a channel that will
   // not play from one that stopped playing.
   const sounded = useRef<number | null>(null)
@@ -271,21 +275,21 @@ export function App() {
   }, [])
 
   const startRadio = useCallback(
-    (nebula: Nebula) => {
+    (source: RadioSource) => {
       generation.current += 1
       const mine = generation.current
       const seed = newSeed()
       setListenNote(null)
-      fetchRadio(nebula, seed).then(
+      fetchRadio(source, seed).then(
         stations => {
           if (mine !== generation.current) return
           if (stations.length === 0) {
-            setListenNote(t('listen.silent', { name: nebula.name }))
+            setListenNote(t('listen.silent', { name: source.name }))
             return
           }
           count('radio_started')
-          brokenRun.current = 0
-          setListening({ kind: 'radio', nebula, stations, at: 0, seed })
+          broken.current.clear()
+          setListening({ kind: 'radio', source, stations: worthTrying(stations, silent.current), at: 0, seed })
         },
         () => {
           if (mine === generation.current) setListenNote(t('listen.failed'))
@@ -382,15 +386,15 @@ export function App() {
       if (by === -1) return
       const mine = generation.current
       const seed = newSeed()
-      fetchRadio(current.nebula, seed).then(
+      fetchRadio(current.source, seed).then(
         fresh => {
           if (mine !== generation.current) return
           if (fresh.length === 0) {
             stopListening()
-            setListenNote(t('listen.silent', { name: current.nebula.name }))
+            setListenNote(t('listen.silent', { name: current.source.name }))
             return
           }
-          carryOn(refill(current, fresh, seed))
+          carryOn(refill(current, worthTrying(fresh, silent.current), seed))
         },
         () => {
           if (mine === generation.current) setListenNote(t('listen.failed'))
@@ -403,7 +407,8 @@ export function App() {
   const onEnded = useCallback(() => moveRadio(1), [moveRadio])
 
   const onPlaying = useCallback(() => {
-    brokenRun.current = 0
+    for (const id of broken.current) silent.current.add(id)
+    broken.current.clear()
     sounded.current = sounding(listeningRef.current)?.id ?? null
     setListenNote(null)
   }, [])
@@ -432,10 +437,12 @@ export function App() {
       setListenNote(t('listen.unplayable'))
       return
     }
-    brokenRun.current += 1
-    if (brokenRun.current >= LOST_AFTER) {
+    const star = sounding(current)
+    if (star) broken.current.add(star.id)
+    const over = givesUp(current, broken.current)
+    if (over) {
       stopListening()
-      setListenNote(t('listen.lost'))
+      setListenNote(over === 'lost' ? t('listen.lost') : t('listen.mute', { name: current.source.name }))
       return
     }
     moveRadio(1)
@@ -1622,6 +1629,7 @@ export function App() {
             onPlaying={onPlaying}
             onHeard={onHeard}
             onGo={goToStation}
+            onDossier={openDossier}
             onStop={stopListening}
           />
         </div>
@@ -1685,6 +1693,12 @@ export function App() {
             onShowOnSky={(members: Member[], name: string) => {
               setDossier(null)
               gather(members, name, dossier)
+            }}
+            onRadio={source => {
+              // Closed first: the page stands over the player, and YouTube's
+              // player is not to be covered.
+              setDossier(null)
+              startRadio(source)
             }}
           />
         </Suspense>
@@ -1761,13 +1775,6 @@ const GATHERING_PANEL = 256
 
 /** The height it takes with the gap above it, where it joins a column: measured. */
 const GATHERING_ROW = 72
-
-/**
- * Stations in a row that may fail before a radio gives up on YouTube. About a
- * third of the canon's channels will not play embedded, so five in a row
- * happens often enough by chance; eight happens about once in three thousand.
- */
-const LOST_AFTER = 8
 
 /**
  * Taking the view with you: the link to it, or a picture of it.

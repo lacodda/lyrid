@@ -1,6 +1,6 @@
 ---
 title: Listening to the sky
-description: The one player, the radio of a nebula, the signal of the day, and the radio from the dark.
+description: The one player, the radio of a nebula and of a station, the signal of the day, and the radio from the dark.
 ---
 
 The sky shows where music sits; listening is how you find out what it sounds
@@ -17,7 +17,8 @@ a track — see
 ## A star's channel
 
 A card with a channel offers to play it. The channel plays through its uploads,
-newest first, as long as you leave it on.
+newest first, as long as you leave it on - without its Shorts, where YouTube can
+list the rest apart from them, and so does every radio.
 
 ## The radio of a nebula
 
@@ -47,6 +48,20 @@ alone.
 The minimap marks the star that is playing, so you can see where the sound comes
 from.
 
+## The radio of a station
+
+A label and a place have a radio too, from their
+[dossier](/lyrid/concepts/dossiers/): **Radio · Motown**, **Radio · Detroit**. It
+plays the station's people whatever they sound like, which is what sets it apart
+from a nebula: one label's soul, techno and folk one after another, because the
+same person signed them. Everything else is the same - one song each, bright stars
+more often, a fresh queue when one runs out.
+
+The dossier says how many of its people have a channel, which is what the radio
+plays from; with none there is no button. Starting it closes the dossier, since
+the player must stay in sight while it plays, and the station's name at the head
+of the player opens it again.
+
 ## The signal of the day
 
 One faint star, somewhere in the dark — a star the wide sky does not draw, that
@@ -71,11 +86,13 @@ says how it is found.
 
 ## When a channel will not play
 
-About a third of the channels in the canon do not play in an embedded player,
-and they say nothing — no error, just a black box. The player gives a channel six
-seconds:
+Nearly half of the channels in the canon do not play in an embedded player,
+and they say nothing — no error, just a black box. The player gives a channel four
+seconds, counted from when the player itself has loaded, and longer where that
+was slow:
 
-- a **radio** skips it and goes on to the next star;
+- a **radio** skips it and goes on to the next star, and does not try it again
+  while the page is open;
 - the **signal** moves to the next star of the day's list — the same list for
   everyone, so it stays one signal;
 - the **radio from the dark** picks up another star, unless this one has sounded
@@ -83,8 +100,11 @@ seconds:
 - a **card's channel** says it does not play outside YouTube; the link to it is
   on the card.
 
-If eight stars in a row stay silent, the radio stops and says it has lost
-YouTube, rather than skipping through its whole queue.
+If twelve stars in a row stay silent, the radio stops and says it has lost
+YouTube, rather than skipping through its whole queue. A radio with fewer stars
+than that stops once each of them has been tried. If the player has not loaded
+in half a minute, that is said in its place, and nothing is skipped: it plays if
+it loads after all.
 
 The player loads YouTube's script only when you first press play. A visitor who
 never listens never meets YouTube.

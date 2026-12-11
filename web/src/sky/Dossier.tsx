@@ -6,6 +6,7 @@ import {
   fetchScene,
   type LabelDossier,
   type LabelRef,
+  type RadioSource,
   type SceneDossier,
   type SceneRef,
   type Segment,
@@ -45,6 +46,8 @@ interface Props {
   onOpenDossier: (target: Target) => void
   /** Marks the roster on the big sky and frames it, under the station's name. */
   onShowOnSky: (members: Member[], name: string) => void
+  /** Starts the station's radio: its roster, in the one player. */
+  onRadio: (source: RadioSource) => void
 }
 
 /** A roster row: whoever it is, with the years it spans. */
@@ -71,6 +74,8 @@ interface Shape {
   rows: Row[]
   size: number
   map: Member[]
+  /** The station's radio, and how many of the roster it plays from. */
+  radio: { source: RadioSource; onAir: number }
   sound: Sound[]
   pointers: ReactNode
 }
@@ -83,7 +88,7 @@ interface Shape {
  * it, like the spectrograph: the map is still there when it closes, and a
  * star named here is flown to on the map rather than described again here.
  */
-export function Dossier({ target, overview, onClose, onOpenStar, onOpenDossier, onShowOnSky }: Props) {
+export function Dossier({ target, overview, onClose, onOpenStar, onOpenDossier, onShowOnSky, onRadio }: Props) {
   const { t } = useTranslation()
   const { resolved } = useLanguage()
   const [label, setLabel] = useState<LabelDossier | null>(null)
@@ -137,6 +142,7 @@ export function Dossier({ target, overview, onClose, onOpenStar, onOpenDossier, 
       })),
       size: label.roster.size,
       map: label.roster.map,
+      radio: { source: { kind: 'label', id: label.id, name: label.name }, onAir: label.on_air },
       sound: label.sound,
       pointers: (
         <>
@@ -168,6 +174,7 @@ export function Dossier({ target, overview, onClose, onOpenStar, onOpenDossier, 
       })),
       size: scene.roster.size,
       map: scene.roster.map,
+      radio: { source: { kind: 'scene', qid: scene.qid, name: scene.name }, onAir: scene.on_air },
       sound: scene.sound,
       pointers: <LabelPointers heading={t('dossier.releasedOn')} labels={scene.labels} onOpen={openLabel} number={number} />,
     }
@@ -208,9 +215,26 @@ export function Dossier({ target, overview, onClose, onOpenStar, onOpenDossier, 
                 <div className="flex min-w-0 flex-col gap-2">
                   <p className="m-0 text-sm text-text">{t('dossier.onTheSky', { count: shape.size, number: number(shape.size) })}</p>
                   {shape.map.length > 0 && (
-                    <Button size="sm" className="self-start" onClick={() => onShowOnSky(shape.map, shape.title)}>
-                      {t('dossier.showOnSky')}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {shape.radio.onAir > 0 && (
+                        <Button size="sm" variant="soft" onClick={() => onRadio(shape.radio.source)}>
+                          {t('listen.radioOf', { name: shape.title })}
+                        </Button>
+                      )}
+                      <Button size="sm" onClick={() => onShowOnSky(shape.map, shape.title)}>
+                        {t('dossier.showOnSky')}
+                      </Button>
+                    </div>
+                  )}
+                  {/* Said either way: how much the radio has to play, or why
+                      there is none. Most stars have no channel, and a station
+                      without a button would look like one that forgot it. */}
+                  {shape.size > 0 && (
+                    <p className="m-0 text-2xs text-dim">
+                      {shape.radio.onAir > 0
+                        ? t('dossier.onAir', { number: number(shape.radio.onAir) })
+                        : t('dossier.offAir')}
+                    </p>
                   )}
                   {shape.sound.length > 0 && (
                     <>
