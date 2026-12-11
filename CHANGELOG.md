@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.31.0] - 2026-12-11
+
+### Bug Fixes
+- Scroll the left column and keep it when the sky fails
+
+### Features
+- Play the radio of a label or a scene, without Shorts
+
+### Testing
+- Move the station check out of the tuning test
+
 ## [0.30.0] - 2026-12-09
 
 ### Bug Fixes
