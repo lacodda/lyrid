@@ -1,7 +1,9 @@
 {
   "app": {
     "tagline": "музыкальная вселенная",
-    "status": "звёзд: {{stars}} · уровень {{level}} · v{{version}}"
+    "status": "звёзд: {{stars}} · уровень {{level}} · v{{version}}",
+    "version": "v{{version}}",
+    "column": "Инструменты и аккаунт"
   },
   "narrow": {
     "menu": "Меню",
@@ -419,7 +421,7 @@
     "hideToken": "скрыть токен",
     "linkAction": "привязать",
     "tokenKept": "Токен только доказывает, что учётка ваша: lyrid проверяет его один раз и не хранит.",
-    "light": "свет {{number}}",
+    "light": "собрано света: {{number}}",
     "stars_one": "{{number}} звезда",
     "stars_few": "{{number}} звезды",
     "stars_many": "{{number}} звёзд",

@@ -86,7 +86,13 @@ export function ListeningPanel({ listening, onChange, onShowOnSky, onOpen, onHom
 
 const QUIET = 'cursor-pointer text-2xs text-faint underline-offset-2 hover:text-dim hover:underline disabled:cursor-default disabled:opacity-60'
 
-/** An amount of light, in the currency's own colour. */
+/**
+ * All the light the listening has gathered, in the currency's own colour.
+ *
+ * Said as gathered, because it is not what there is to spend: the ship and its
+ * upgrades show the balance left after purchases, and two bare amounts of
+ * light on one screen read as one of them being wrong.
+ */
 function Light({ value }: { value: number }) {
   const { t } = useTranslation()
   const { resolved } = useLanguage()

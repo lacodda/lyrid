@@ -95,6 +95,8 @@ If the sky cannot be drawn — a browser without WebGL 2, a stand whose sky has
 not been built — the page says so in your language, and the technical detail
 (a shader's log, the command that builds the sky) is in the browser's console:
 [ADR 0034](https://github.com/lacodda/lyrid/blob/main/docs/adr/0034-the-sky-says-why-it-failed.md).
+What does not need the sky stays: the search, your account, the charter, what
+changed, and the language all of it is said in.
 
 ## The fog is yours
 

@@ -34,6 +34,7 @@ import { fetchEconomy, openInstruments, type Economy, type Item } from '@/econom
 import { LanguagePicker } from '@/LanguagePicker'
 import { Button } from '@/components/ui/button'
 import { panelVariants } from '@/components/ui/panel'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { StarCard } from '@/sky/StarCard'
 import { Search } from '@/sky/Search'
 import { readLocation, readPage, writeLocation, type Dossier as DossierTarget, type Page } from '@/sky/location'
@@ -104,6 +105,10 @@ export function App() {
   // understands.
   const { resolved } = useLanguage()
   const [state, setState] = useState<SkyState | null>(null)
+  // The sky could not be shown at all: no state will ever come, and what does
+  // not need one has to stand without it.
+  const [skyless, setSkyless] = useState(false)
+  const onSkyFailed = useCallback(() => setSkyless(true), [])
   const [picked, setPicked] = useState<Place | null>(null)
   const [target, setTarget] = useState<View | null>(null)
   const [me, setMe] = useState<Me | null>(null)
@@ -1438,18 +1443,47 @@ export function App() {
     </p>
   )
 
+  const account = <AccountPanel me={me} onSignedIn={adopt} onSignedOut={() => adopt(null)} onCharter={openCharter} onStand={openStand} />
+
+  // The line the column ends with: what is on the screen, which edition of the
+  // canon it is, and the language all of it is said in.
+  const footing = (
+    <div className="flex shrink-0 items-center gap-2">
+      <p className="pointer-events-none m-0 font-mono text-xs text-dim">
+        {state
+          ? t('app.status', { stars: state.stars.toLocaleString(resolved), level: state.level, version: __APP_VERSION__ })
+          : t('app.version', { version: __APP_VERSION__ })}
+      </p>
+      {/* Which edition of the canon this sky is, and the way into what
+          changed in it -- the edition beside the version, because both
+          answer "which one am I looking at". */}
+      <Button
+        variant="link"
+        className="font-mono text-xs"
+        onClick={() => {
+          count('changes_opened')
+          setChangesOpen(true)
+        }}
+      >
+        {changes?.edition ? t('changes.open', { number: changes.edition.number }) : t('changes.openUnsealed')}
+      </Button>
+      <LanguagePicker />
+    </div>
+  )
+
   // The left column: the observer's instruments, the nearest stars, the
   // account and what goes with it. A column over the sky on a wide window, the
   // content of the menu sheet on a phone -- the same pieces either way.
-  const stack = state && (
+  //
+  // With no sky to show, the pieces that are about it go and the rest stay:
+  // someone whose browser cannot draw it can still read that in their own
+  // language, sign in, and read the charter or what changed.
+  const stack = state ? (
     <>
-      {/* The second piece that yields, after the nearby list: with both
-          instruments open on a short window there is not room for everything,
-          and the two share the squeeze by scrolling inside themselves instead
-          of one of them vanishing and the column running off the top. In the
-          sheet nothing needs to yield: the sheet scrolls. */}
+      {/* Whole at any height: two switches cut in half say nothing, and the
+          column around them scrolls when it has to, as the sheet does. */}
       <Instruments
-        className={compact ? 'w-full shrink-0' : 'mb-auto min-h-0 overflow-y-auto'}
+        className={compact ? 'w-full shrink-0' : 'mb-auto shrink-0'}
         value={drawnInstruments}
         onChange={setInstruments}
         locked={
@@ -1467,10 +1501,17 @@ export function App() {
       {/* The keyboard's way into the sky, and the one piece here that is not
           optional: without it the canvas has no reachable content at all. It
           is also the only piece that can usefully be shorter, so it is the one
-          that shrinks -- `min-h-0` because a flex child will not shrink below
-          its content otherwise. */}
-      <NearbyStars className={compact ? 'w-full shrink-0' : 'min-h-0'} visible={state.visible} onPick={goTo} fog={fog} />
-      <AccountPanel me={me} onSignedIn={adopt} onSignedOut={() => adopt(null)} onCharter={openCharter} onStand={openStand} />
+          that gives way: it starts from a couple of names and takes what room
+          is left, up to its own length. Grown rather than shrunk, so the
+          column is as tall as what it holds and its scroll area can tell when
+          that is more than the window. */}
+      <NearbyStars
+        className={compact ? 'w-full shrink-0' : 'max-h-fit min-h-32 shrink-0 grow basis-0'}
+        visible={state.visible}
+        onPick={goTo}
+        fog={fog}
+      />
+      {account}
       {me && (
         <ListeningPanel
           className="shrink-0"
@@ -1484,31 +1525,10 @@ export function App() {
       )}
       <HaloPicker shape={shape} colour={colour} onShape={chooseShape} onColour={chooseColour} />
       <Share capture={captureRef} artistId={picked?.artistId ?? null} />
-      <div className="flex items-center gap-2">
-        <p className="pointer-events-none m-0 font-mono text-xs text-dim">
-          {t('app.status', {
-            stars: state.stars.toLocaleString(resolved),
-            level: state.level,
-            version: __APP_VERSION__,
-          })}
-        </p>
-        {/* Which edition of the canon this sky is, and the way into what
-            changed in it -- the edition beside the version, because both
-            answer "which one am I looking at". */}
-        <Button
-          variant="link"
-          className="font-mono text-xs"
-          onClick={() => {
-            count('changes_opened')
-            setChangesOpen(true)
-          }}
-        >
-          {changes?.edition ? t('changes.open', { number: changes.edition.number }) : t('changes.openUnsealed')}
-        </Button>
-        <LanguagePicker />
-      </div>
     </>
-  )
+  ) : skyless ? (
+    <div className="mt-auto">{account}</div>
+  ) : null
 
   return (
     <main ref={mainRef} className="relative h-full overflow-hidden">
@@ -1530,6 +1550,7 @@ export function App() {
         ship={shipOnSky}
         reticle={reticle}
         onOverview={onOverview}
+        onFailed={onSkyFailed}
       />
 
       <header ref={headerRef} className="pointer-events-none absolute left-4 top-4 flex items-center gap-3 wide:left-6 wide:top-5">
@@ -1545,7 +1566,7 @@ export function App() {
         {/* On a phone on its side the button stands beside the mark: the
             column under it is the player's, and a video 200 px tall leaves
             no corner below it for a button on a window 390 px tall. */}
-        {state && short && menuButton}
+        {stack && short && menuButton}
       </header>
 
       <Search onPick={goTo} onDossier={openDossier} />
@@ -1704,7 +1725,7 @@ export function App() {
         </Suspense>
       )}
 
-      {state && !compact && (
+      {stack && !compact && (
         // One stack in the bottom-left, so nothing can land on top of
         // anything else as the pieces grow -- the defect v0.9.1 fixed, and
         // the reason the account panel joins the stack rather than claiming
@@ -1715,9 +1736,8 @@ export function App() {
         // direction -- at 1280x720 with the sign-in form open it ran 32 px off
         // the TOP of the screen and took the nearby list's heading with it.
         // Pinning both edges turns "as tall as it likes" into "as tall as
-        // there is room for", and `justify-end` keeps it growing upward from
-        // the corner it belongs to. Pointer events are handed back per child
-        // so the full-height box does not swallow drags meant for the sky.
+        // there is room for". Pointer events are handed back per child so the
+        // full-height box does not swallow drags meant for the sky.
         //
         // The instruments joined the same column in v0.17. They used to sit
         // apart at the top, with the stack held down at `top-72` to leave
@@ -1727,19 +1747,42 @@ export function App() {
         // account (measured, not guessed). In one column the instruments sit
         // at the top by `mb-auto`, the empty room goes to the list, and when
         // the time machine opens it pushes rather than overlaps.
+        //
+        // And when everything in it has been squeezed as far as it stays
+        // usable, the column scrolls (v0.31): packed to the bottom edge it
+        // ran off the top instead, over the mark, with the list of stars a
+        // strip 18 px tall. The list is the piece that gives way, and not past
+        // the point of being read. The line's own scroll area, faded at the
+        // edge with more past it: a cut-off panel alone does not say there is
+        // anything below, and with the bar hidden at rest nothing else does.
+        // The last line stays where it is under the scroll: it holds the
+        // language, which someone who cannot read the rest has to find.
         <div
           ref={leftRef}
-          className="pointer-events-none absolute bottom-4 left-6 top-20 flex flex-col items-start justify-end gap-2 [&>*]:pointer-events-auto"
+          className="pointer-events-none absolute bottom-4 left-6 top-20 flex flex-col items-start gap-2"
         >
-          {stack}
+          {/* The inset is room for a focus ring, which a scrolling box would
+              cut at its edge. The bar is handed pointer events back: it is
+              mounted only while there is something to scroll. */}
+          <ScrollArea
+            label={t('app.column')}
+            fade
+            orientation="vertical"
+            className="-ml-2 flex-1 [&>[data-orientation]]:pointer-events-auto"
+            viewportClassName="overscroll-contain pl-2"
+            contentClassName="flex min-h-full flex-col items-start gap-2 [&>*]:pointer-events-auto"
+          >
+            {stack}
+          </ScrollArea>
+          <div className="pointer-events-auto shrink-0">{footing}</div>
         </div>
       )}
 
       {/* The narrow layout's own corner: what the expedition asks next, and
           the one button the rest of the left column is behind. */}
-      {state && narrow && (
+      {stack && narrow && (
         <div ref={leftRef} className="pointer-events-none absolute bottom-4 left-4 flex flex-col items-start gap-2 [&>*]:pointer-events-auto">
-          {prompts}
+          {state && prompts}
           {menuButton}
         </div>
       )}
@@ -1759,7 +1802,10 @@ export function App() {
                 ×
               </Button>
             </div>
-            <div className="flex min-h-0 flex-col items-start gap-3 overflow-y-auto overscroll-contain p-4 pt-2">{stack}</div>
+            <div className="flex min-h-0 flex-col items-start gap-3 overflow-y-auto overscroll-contain p-4 pt-2">
+              {stack}
+              {footing}
+            </div>
           </Sheet>
         </>
       )}

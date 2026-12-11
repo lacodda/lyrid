@@ -1,7 +1,9 @@
 {
   "app": {
     "tagline": "a music universe",
-    "status": "{{stars}} stars · level {{level}} · v{{version}}"
+    "status": "{{stars}} stars · level {{level}} · v{{version}}",
+    "version": "v{{version}}",
+    "column": "Instruments and account"
   },
   "narrow": {
     "menu": "Menu",
@@ -397,7 +399,7 @@
     "hideToken": "hide token",
     "linkAction": "link",
     "tokenKept": "The token only proves the account is yours: lyrid checks it once and does not keep it.",
-    "light": "{{number}} light",
+    "light": "{{number}} light gathered",
     "stars": "{{number}} star",
     "stars_other": "{{number}} stars",
     "listens": "{{number}} listen",

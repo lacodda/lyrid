@@ -107,6 +107,12 @@ interface Props {
    * fetched twice: the level is already in memory here.
    */
   onOverview?: (overview: Overview) => void
+  /**
+   * The sky could not be shown, and will not be until the page is reloaded.
+   * The words are said here; the caller is told because what it keeps around
+   * the sky has to stand without one.
+   */
+  onFailed?: () => void
 }
 
 /**
@@ -116,7 +122,7 @@ interface Props {
  * entirely. A component that re-rendered per frame would spend more time in
  * reconciliation than in drawing.
  */
-export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, ship, reticle, onOverview }: Props) {
+export function Sky({ onState, onPick, target, initial, marked, onCapture, instruments, route, gathering, labels, fog, ship, reticle, onOverview, onFailed }: Props) {
   const { t } = useTranslation()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // Names are text, and text on a WebGL canvas means a glyph atlas; a 2D
@@ -207,6 +213,10 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
   useEffect(() => {
     onOverviewRef.current = onOverview
   }, [onOverview])
+  const onFailedRef = useRef(onFailed)
+  useEffect(() => {
+    onFailedRef.current = onFailed
+  }, [onFailed])
 
   // A pending capture, resolved by the render loop on the next frame it draws.
   const pendingCapture = useRef<((blob: Blob | null) => void) | null>(null)
@@ -231,6 +241,7 @@ export function Sky({ onState, onPick, target, initial, marked, onCapture, instr
       console.error(`lyrid: the sky could not be shown (${failure.code}): ${failure.message}`)
       setError(failure.code)
       setLoading(false)
+      onFailedRef.current?.()
     }
 
     let renderer: SkyRenderer
