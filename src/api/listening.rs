@@ -954,44 +954,49 @@ mod tests {
             vec![faint]
         );
 
-        // A label and a scene holding the same three stars: the two with a
-        // channel are on the air, the one without is not, and the name is the
-        // one the dossier is headed with.
+        stations_play_their_roster(&mut tx, &tuning, [hub, faint, silent]).await;
+
+        tx.rollback().await.unwrap();
+    }
+
+    /// A label and a scene holding the same three stars, on the tuning above:
+    /// the two with a channel are on the air, the one without is not, and the
+    /// name is the one the dossier is headed with.
+    async fn stations_play_their_roster(connection: &mut PgConnection, tuning: &Tuning, stars: [i32; 3]) {
+        let [hub, faint, _silent] = stars;
         let (label, scene) = (2_000_000_201, 2_000_000_202);
         sqlx::query("INSERT INTO label (id, name) VALUES ($1, 'Fixture Records (2)')")
             .bind(label)
-            .execute(&mut *tx)
+            .execute(&mut *connection)
             .await
             .unwrap();
         sqlx::query("INSERT INTO wikidata_item (qid, label) VALUES ($1, 'Fixture Town')")
             .bind(scene)
-            .execute(&mut *tx)
+            .execute(&mut *connection)
             .await
             .unwrap();
-        for id in [hub, faint, silent] {
+        for id in stars {
             sqlx::query("INSERT INTO label_artist (label_id, artist_id, releases) VALUES ($1, $2, 1)")
                 .bind(label)
                 .bind(id)
-                .execute(&mut *tx)
+                .execute(&mut *connection)
                 .await
                 .unwrap();
             sqlx::query("INSERT INTO artist_fact (artist_id, origin_qid) VALUES ($1, $2)")
                 .bind(id)
                 .bind(scene)
-                .execute(&mut *tx)
+                .execute(&mut *connection)
                 .await
                 .unwrap();
         }
         for (roster, name) in [(Roster::Label(label), "Fixture Records"), (Roster::Scene(scene), "Fixture Town")] {
-            assert_eq!(roster.name(&mut *tx).await.unwrap().as_deref(), Some(name));
-            let members = roster.members(&mut *tx).await.unwrap();
+            assert_eq!(roster.name(&mut *connection).await.unwrap().as_deref(), Some(name));
+            let members = roster.members(&mut *connection).await.unwrap();
             assert_eq!(members.len(), 3, "{roster:?}");
             let mut playing: Vec<i32> = queue(among(&tuning.stars, &members), 3).iter().map(|s| s.id).collect();
             playing.sort_unstable();
             assert_eq!(playing, vec![hub, faint], "{roster:?}");
         }
-        assert_eq!(Roster::Label(label + 9).name(&mut *tx).await.unwrap(), None);
-
-        tx.rollback().await.unwrap();
+        assert_eq!(Roster::Label(label + 9).name(&mut *connection).await.unwrap(), None);
     }
 }
