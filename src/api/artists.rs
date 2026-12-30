@@ -1143,7 +1143,7 @@ mod tests {
         ];
         let nothing = HashSet::new();
         assert_eq!(channels_of(links, &nothing), ["UUabcdefghijklmnopqrstuv"]);
-        assert!(channels_of(["https://www.youtube.com/@someartist"], &nothing).is_empty());
+        assert_eq!(channels_of(["https://www.youtube.com/@someartist"], &nothing), [""; 0]);
     }
 
     #[test]
@@ -1157,7 +1157,7 @@ mod tests {
         let known = |silent: &[&str]| channels_of(links, &silent.iter().map(ToString::to_string).collect());
         assert_eq!(known(&[]), ["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"]);
         assert_eq!(known(&["UUaaaaaaaaaaaaaaaaaaaaaa"]), ["UUbbbbbbbbbbbbbbbbbbbbbb"]);
-        assert!(known(&["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"]).is_empty());
+        assert_eq!(known(&["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"]), [""; 0]);
     }
 
     #[test]

@@ -430,7 +430,7 @@ levels of the tile pyramid draw — so the signal is a star that only shows once
 the view has closed in. `day` is the listener's own calendar date, so the signal
 turns over at their midnight; anything but a real date written `YYYY-MM-DD` is a
 `400`. The first star is the day's signal; the others are the fallback, in the
-same order for everyone, for when a channel will not play — nearly half will
+same order for everyone, for when a channel will not play — one in five will
 not, embedded. `stars` is empty when nothing on this sky is both faint and
 playable.
 

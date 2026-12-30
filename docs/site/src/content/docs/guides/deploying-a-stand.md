@@ -99,6 +99,14 @@ With `LYRID_STATIC` set, two rules hold — see
 - Any other unknown path answers `200` with the SPA, because a deep link like
   `/star/54` is a client route rather than a missing file.
 
+## Give it a name
+
+Let people open the stand by a name and not by a number: a domain, or the name of
+the machine on a home network. The sky is the same either way, and the music is
+not - at a name YouTube plays four channels in five, on a page at
+`http://192.0.2.7` fewer than half, and it says nothing about the rest.
+`LYRID_PUBLIC_URL` takes the same name, for the links in the letters.
+
 ## Checking it came up
 
 ```sh

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Station } from '@/api'
 import {
   anotherSignal,
-  channelOf,
   type DarkListening,
   faint,
   follows,
@@ -19,7 +18,7 @@ import {
   refill,
   sounding,
   stepRadio,
-  unanswered,
+  triedOf,
   type RadioListening,
   uploadIndex,
   worthTrying,
@@ -150,19 +149,8 @@ describe('the lists a star is asked for', () => {
   it('are the better list of every channel first, and three channels at the most', () => {
     expect(listsOf(['UUa', 'UUb'])).toEqual(['UULFa', 'UULFb', 'UUa', 'UUb'])
     expect(listsOf(['UUa', 'UUb', 'UUc', 'UUd'])).toEqual(['UULFa', 'UULFb', 'UULFc', 'UUa', 'UUb', 'UUc'])
-    expect(channelOf('UULFa')).toBe('UUa')
-    expect(channelOf('UUa')).toBe('UUa')
-  })
-
-  it('call a channel silent once both of its own were waited out, and not before', () => {
-    const nothing = new Set<string>()
-    expect(unanswered(['UUa', 'UUb'], 2, nothing)).toEqual([])
-    expect(unanswered(['UUa', 'UUb'], 3, nothing)).toEqual(['UUa'])
-    expect(unanswered(['UUa', 'UUb'], 4, nothing)).toEqual(['UUa', 'UUb'])
-    // An answer that came late, or an empty one, is an answer.
-    expect(unanswered(['UUa', 'UUb'], 4, new Set(['UUa']))).toEqual(['UUb'])
-    // A fourth channel was never asked, so nothing is known of it.
-    expect(unanswered(['UUa', 'UUb', 'UUc', 'UUd'], 6, nothing)).toEqual(['UUa', 'UUb', 'UUc'])
+    // A fourth is not asked, so nothing is known of it and nothing said.
+    expect(triedOf(['UUa', 'UUb', 'UUc', 'UUd'])).toEqual(['UUa', 'UUb', 'UUc'])
   })
 
   it('cost a dead star less than the one list did', () => {

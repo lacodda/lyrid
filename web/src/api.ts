@@ -127,7 +127,6 @@ export interface Artist {
   releases: Release[]
   /** Where this artist can be heard, from the canon's own links. */
   listen: Link[]
-  /** Playlist id that embeds the artist's YouTube channel, when there is one. */
   /** The uploads playlists of its channels, in the order to try them; empty when nothing can be played here. */
   channels: string[]
   /**

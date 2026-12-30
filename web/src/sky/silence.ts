@@ -2,8 +2,8 @@
  * The channels that do not play here: what this browser remembers of them, and
  * telling the server.
  *
- * Nearly half of the canon's channels do not play outside YouTube, and each
- * costs a listener four seconds of silence to find out. So one found silent is
+ * One channel in five does not play outside YouTube, and each costs a listener
+ * four seconds of silence to find out. So one found silent is
  * passed over for a month in this browser, whoever is signed in, and reported
  * from an account: the server takes a channel off the air once several people
  * say the same (ADR 0038). Nothing here is about the listener -- the list holds
@@ -73,15 +73,26 @@ export function forgetSilent(channel: string, now = Date.now()): void {
 }
 
 /**
- * The channels to call silent now that something plays: those that were waited
- * for in vain, less what is known already and less the one that is playing.
+ * The channels to call silent now that something plays: those waited for in
+ * vain, less what is known already and less the channels of the star playing.
  *
- * That one may be among them. A channel that answers after its wait was counted
- * as silent when the wait ran out, and here it is after all. When the player
- * cannot say which of the star's channels plays, `playing` is all of them.
+ * Those may be among them. A star that answers after its wait was counted as
+ * silent when the wait ran out, and here it is after all; and which of its
+ * channels plays the player does not say, so none of them is called silent.
  */
-export function foundSilent(waitedFor: Iterable<string>, known: ReadonlySet<string>, playing: readonly string[]): string[] {
-  return [...new Set(waitedFor)].filter(channel => !known.has(channel) && !playing.includes(channel))
+export function foundSilent(waitedFor: ReadonlySet<string>, known: ReadonlySet<string>, playing: readonly string[]): string[] {
+  return [...waitedFor].filter(channel => !known.has(channel) && !playing.includes(channel))
+}
+
+/**
+ * Whether the page was opened by a number, `http://192.0.2.7`, and not a name.
+ *
+ * YouTube holds back from such a page: of the same eighty channels thirty-four
+ * played there, and sixty-three on a page at `localhost`. So what stays silent
+ * here says little about the channel, and is not reported.
+ */
+export function openedByNumber(hostname = window.location.hostname): boolean {
+  return /^\d+(\.\d+){3}$/.test(hostname) || hostname.startsWith('[')
 }
 
 /** Tells the server, for the account signed in. */

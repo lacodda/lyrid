@@ -87,8 +87,8 @@ says how it is found.
 
 ## When a channel will not play
 
-Nearly half of the channels in the canon do not play in an embedded player,
-and they say nothing — no error, just a black box. The player gives a star four
+About one channel in five does not play in an embedded player, and such channels
+say nothing — no error, just a black box. The player gives a star four
 seconds, counted from when the player itself has loaded, and longer where that
 was slow. Within them it tries the star's other channels too, where it has any.
 If none of them answers:
@@ -107,6 +107,12 @@ connection. With an account the page also tells the server, and when three peopl
 have found the same channel silent it is offered to nobody. The reports run out
 after a month, so a channel that starts to play comes back by itself - see
 [ADR 0038](https://github.com/lacodda/lyrid/blob/main/docs/adr/0038-channels-that-stay-silent.md).
+
+**Open lyrid by a name, not by a number.** On a page at `http://192.0.2.7` YouTube
+plays fewer than half of the channels, and on the same page at a name - a domain,
+the name of a machine at home, `localhost` - four in five. When something stays
+silent on a page opened by a number, the player says that, and nothing is
+reported.
 
 If twelve stars in a row stay silent, the radio stops and says it has lost
 YouTube, rather than skipping through its whole queue. A radio with fewer stars

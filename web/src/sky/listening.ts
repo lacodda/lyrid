@@ -228,36 +228,23 @@ export function longForm(uploads: string): string {
  */
 const MOST_CHANNELS = 3
 
+/** The channels of a star that a player tries. */
+export function triedOf(channels: readonly string[]): string[] {
+  return channels.slice(0, MOST_CHANNELS)
+}
+
 /**
  * The lists a player asks a star for, one after another until one answers: the
  * uploads without Shorts of each of its channels, and then everything of each.
  *
  * Every channel's better list before anyone's worse one: where the first
  * channel is dead, which is why there is a second question at all, the other
- * channel's is the likelier to answer. Measured on thirty stars with two: the
- * first channel answered for fourteen, only the second for seven.
+ * channel's is the likelier to answer. Measured on sixty stars with two: the
+ * first channel answered for fifty, only the second for eight.
  */
 export function listsOf(channels: readonly string[]): string[] {
-  const tried = channels.slice(0, MOST_CHANNELS)
+  const tried = triedOf(channels)
   return [...tried.map(longForm), ...tried]
-}
-
-/** The channel a list belongs to, by its uploads playlist. */
-export function channelOf(list: string): string {
-  return list.replace(/^UULF/, 'UU')
-}
-
-/**
- * The channels that were asked for everything they have and answered nothing.
- *
- * `waited` is how many of the star's lists have had their whole wait, and
- * `answered` the channels something came from, late or empty as it may have
- * been. A channel with a list still unasked, or asked a moment ago, is not
- * silent: nobody knows yet.
- */
-export function unanswered(channels: readonly string[], waited: number, answered: ReadonlySet<string>): string[] {
-  const asked = new Set(listsOf(channels).slice(0, waited))
-  return channels.slice(0, MOST_CHANNELS).filter(channel => asked.has(longForm(channel)) && asked.has(channel) && !answered.has(channel))
 }
 
 /**
@@ -269,7 +256,7 @@ export function unanswered(channels: readonly string[], waited: number, answered
  * embedding -- does not answer at all: no state, no error, a black box for as
  * long as anyone waits. Measured on some two hundred channels, a live one
  * answers within a second of being asked, so four seconds in all is room to
- * spare, and with so many dead ones every second here is a second of silence
+ * spare, and with one in five dead every second here is a second of silence
  * between songs. The two lists of a channel share the four, and so do the four
  * lists of two channels: asking for the next while the last is still on its way
  * does no harm, since whichever arrives is played. No list gets less than a

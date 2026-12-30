@@ -632,10 +632,11 @@ struct Signal {
     stars: Vec<Station>,
 }
 
-/// How many stars a signal carries. Measured on the canon, nearly half of the
-/// channels will not play in an embedded player -- silently, with no error --
-/// so a single star would leave the signal mute every other day. Eight in a
-/// row are mute about one day in four hundred.
+/// How many stars a signal carries. Measured on the canon, one channel in five
+/// will not play in an embedded player, and on a page opened by a number more
+/// than half -- silently, with no error. So a single star would leave the
+/// signal mute one day in five; eight in a row are mute on no day worth
+/// counting, and even by a number on one in a hundred.
 const SIGNAL_CANDIDATES: usize = 8;
 
 /// The signal of the day: one dark, playable star, the same for everyone on

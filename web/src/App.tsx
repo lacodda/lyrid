@@ -47,7 +47,7 @@ import { aimInto, clearMiddle, FAR_ASIDE, freeRoom, pointedAt, sheetPlace, useLa
 import { anotherSignal, faint, follows, givesUp, localDay, newSeed, refill, sounding, stepRadio, worthTrying, type Listening } from '@/sky/listening'
 import { signalFrom } from '@/sky/signal'
 import { useRegion } from '@/sky/region'
-import { forgetSilent, foundSilent, rememberSilent, reportSilent, silentChannels } from '@/sky/silence'
+import { forgetSilent, foundSilent, openedByNumber, rememberSilent, reportSilent, silentChannels } from '@/sky/silence'
 import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type RadioSource, type Station } from '@/api'
 import { AccountPanel } from '@/AccountPanel'
 import { ListeningPanel } from '@/ListeningPanel'
@@ -435,28 +435,24 @@ export function App() {
   const onEnded = useCallback(() => moveRadio(1), [moveRadio])
 
   const hasAccount = me !== null
-  const onPlaying = useCallback(
-    (channel: string | null, beside: string[]) => {
-      const star = sounding(listeningRef.current)
-      const playing = channel === null ? (star?.channels ?? []) : [channel]
-      const found = foundSilent([...quiet.current, ...beside], silent.current, playing)
-      for (const one of playing) refused.current.delete(one)
-      for (const one of [...found, ...refused.current]) silent.current.add(one)
-      if (found.length > 0) {
-        rememberSilent(found)
-        // Only an account's word is counted, and it is not worth a line on the
-        // screen when it does not arrive: the next listener finds out again.
-        if (hasAccount) reportSilent(found).catch(() => undefined)
-      }
-      if (channel !== null && silent.current.delete(channel)) forgetSilent(channel)
-      broken.current.clear()
-      quiet.current.clear()
-      refused.current.clear()
-      sounded.current = star?.id ?? null
-      setListenNote(null)
-    },
-    [hasAccount]
-  )
+  const onPlaying = useCallback(() => {
+    const star = sounding(listeningRef.current)
+    const playing = star?.channels ?? []
+    const found = foundSilent(quiet.current, silent.current, playing)
+    for (const channel of [...found, ...refused.current]) silent.current.add(channel)
+    for (const channel of playing) if (silent.current.delete(channel)) forgetSilent(channel)
+    if (found.length > 0) {
+      rememberSilent(found)
+      // Only an account's word is counted, and it is not worth a line on the
+      // screen when it does not arrive: the next listener finds out again.
+      if (hasAccount && !openedByNumber()) reportSilent(found).catch(() => undefined)
+    }
+    broken.current.clear()
+    quiet.current.clear()
+    refused.current.clear()
+    sounded.current = star?.id ?? null
+    setListenNote(null)
+  }, [hasAccount])
 
   // A radio skips a station that will not play, and the signal falls back to
   // the next star of the day's list -- the same fallback for everyone, so the
@@ -465,22 +461,23 @@ export function App() {
   // says so and stays: the star is still worth going to.
   const onBroken = useCallback((unheard: string[]) => {
     const current = listeningRef.current
+    const unplayable = openedByNumber() ? t('listen.byNumber') : t('listen.unplayable')
     for (const channel of sounding(current)?.channels ?? []) (unheard.includes(channel) ? quiet : refused).current.add(channel)
     if (current?.kind === 'dark') {
       const next = anotherSignal(current, sounded.current === sounding(current)?.id)
       if (next) setListening({ ...next, found: pickedRef.current?.artistId === sounding(next)?.id })
-      else setListenNote(t('listen.unplayable'))
+      else setListenNote(unplayable)
       return
     }
     if (current?.kind === 'signal') {
       const at = current.at + 1
       const next = current.stations[at]
       if (next) setListening({ ...current, at, found: pickedRef.current?.artistId === next.id })
-      else setListenNote(t('listen.unplayable'))
+      else setListenNote(unplayable)
       return
     }
     if (current?.kind !== 'radio') {
-      setListenNote(t('listen.unplayable'))
+      setListenNote(unplayable)
       return
     }
     const star = sounding(current)
@@ -488,7 +485,8 @@ export function App() {
     const over = givesUp(current, broken.current)
     if (over) {
       stopListening()
-      setListenNote(over === 'lost' ? t('listen.lost') : t('listen.mute', { name: current.source.name }))
+      if (openedByNumber()) setListenNote(unplayable)
+      else setListenNote(over === 'lost' ? t('listen.lost') : t('listen.mute', { name: current.source.name }))
       return
     }
     moveRadio(1)

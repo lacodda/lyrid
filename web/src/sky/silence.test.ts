@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { forgetSilent, foundSilent, rememberSilent, reportSilent, silentChannels } from './silence'
+import { forgetSilent, foundSilent, openedByNumber, rememberSilent, reportSilent, silentChannels } from './silence'
 
 const DAY = 24 * 60 * 60 * 1000
 
@@ -65,12 +65,19 @@ describe('the channels a browser remembers as silent', () => {
 })
 
 describe('the channels called silent once something plays', () => {
-  it('are those waited for in vain, each once, and not the ones known already', () => {
-    expect(foundSilent(['UUa', 'UUb', 'UUa'], new Set(['UUb']), ['UUc'])).toEqual(['UUa'])
+  it('are those waited for in vain, and not the ones known already', () => {
+    expect(foundSilent(new Set(['UUa', 'UUb']), new Set(['UUb']), ['UUc'])).toEqual(['UUa'])
   })
 
-  it('leave out one that answered late and plays', () => {
-    expect(foundSilent(['UUa', 'UUb'], new Set(), ['UUa'])).toEqual(['UUb'])
+  it('leave out every channel of the star that answered late and plays', () => {
+    expect(foundSilent(new Set(['UUa', 'UUb', 'UUc']), new Set(), ['UUa', 'UUb'])).toEqual(['UUc'])
+  })
+})
+
+describe('a page opened by a number', () => {
+  it('is told from one opened by a name', () => {
+    expect(['192.0.2.7', '127.0.0.1', '[2001:db8::7]'].map(openedByNumber)).toEqual([true, true, true])
+    expect(['localhost', 'stand', 'lyrid.example', '7.example'].map(openedByNumber)).toEqual([false, false, false, false])
   })
 })
 

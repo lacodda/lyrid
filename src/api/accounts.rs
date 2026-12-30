@@ -912,6 +912,19 @@ fn current_year() -> i16 {
     i16::try_from(OffsetDateTime::now_utc().year()).unwrap_or(i16::MAX)
 }
 
+/// The channels an account reported as silent, as an export lists them.
+async fn export_silence(pool: &PgPool, user_id: i32) -> sqlx::Result<Vec<serde_json::Value>> {
+    let reported =
+        sqlx::query_as::<_, (String, time::Date)>("SELECT channel, reported_on FROM channel_silence WHERE user_id = $1 ORDER BY reported_on, channel")
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?;
+    Ok(reported
+        .into_iter()
+        .map(|(channel, reported_on)| serde_json::json!({ "channel": channel, "reported_on": reported_on.to_string() }))
+        .collect())
+}
+
 async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde_json::Value>> {
     let account = sqlx::query_as::<_, (i32, String, Option<OffsetDateTime>, OffsetDateTime, bool)>(
         "SELECT id, email, email_confirmed_at, created_at, admin FROM app_user WHERE id = $1",
@@ -967,11 +980,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
     let flights = export_flights(pool, user_id).await?;
     let purchases = export_purchases(pool, user_id).await?;
     let (looks, probes) = export_far(pool, user_id).await?;
-    let silent_channels =
-        sqlx::query_as::<_, (String, time::Date)>("SELECT channel, reported_on FROM channel_silence WHERE user_id = $1 ORDER BY reported_on, channel")
-            .bind(user_id)
-            .fetch_all(pool)
-            .await?;
+    let silent_channels = export_silence(pool, user_id).await?;
 
     Ok(Some(serde_json::json!({
         "exported_at": stamp(OffsetDateTime::now_utc()),
@@ -1015,10 +1024,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         "purchases": purchases,
         "looks": looks,
         "probes": probes,
-        "silent_channels": silent_channels
-            .into_iter()
-            .map(|(channel, reported_on)| serde_json::json!({ "channel": channel, "reported_on": reported_on.to_string() }))
-            .collect::<Vec<_>>(),
+        "silent_channels": silent_channels,
         "listens": listens
             .into_iter()
             .map(|(listened_at, recording, artists, seconds, light, minutes, source)| serde_json::json!({

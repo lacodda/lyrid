@@ -303,6 +303,7 @@
     "failed": "The sky could not be read. Try again.",
     "noSignal": "No signal reaches this sky today.",
     "unplayable": "This channel does not play outside YouTube.",
+    "byNumber": "Silent. On a page opened by a number YouTube plays fewer than half of the channels: open lyrid by a name.",
     "lost": "The radio lost YouTube: several stars in a row would not play.",
     "signalLocked": "Signal of the day · antenna",
     "needsAntenna": "The ship needs an antenna to pick up the signal",
