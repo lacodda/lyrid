@@ -9,10 +9,12 @@ A stand does not only serve the canon it was filled with. While it runs, it read
 
 | Feed | What it reads | How often |
 | --- | --- | --- |
-| **listening** | The daily incremental dumps of every listen ListenBrainz received, the Parquet copy | Every dump not yet counted, in order |
+| **listening** | The daily incremental dumps of every listen ListenBrainz received, the Parquet copy | Every dump not yet counted after the last whole day, in order |
 | **releases** | The list of releases out within thirty days of today | Once a UTC day |
 
 The server looks every half hour, starting a minute after it boots. Each pass over a dump or the list is a row of `feed_run`: when it started and finished, how many rows it read and kept, and why it failed if it did. A failure is retried on the next look; the listening feed stops at a failed dump rather than skipping past it, so the days it covers are not closed without it.
+
+ListenBrainz publishes two dumps a day, and they arrive in either order: one of the instant after midnight, there at once and nearly empty, and the day's own, written in forty minutes to three hours. Only the day's own closes a day. Now and then ListenBrainz publishes a day's dump with nothing in it: the feed refuses it until the next day's dumps appear, then passes over it, and that day stays a gap on the strip below. See [ADR 0039](https://github.com/lacodda/lyrid/blob/main/docs/adr/0039-the-days-dump-and-the-instants.md).
 
 A dump is read by byte ranges — its footer and four columns, about a third of the file — and nothing is written to disk. The first run on an empty database reads every dump the server still offers, about eighteen days. Measured on the Raspberry Pi 4 stand on 2026-10-16: 30 dumps, 56.8 million listens, 23 minutes in the background — a day's dump takes about a minute, bound by the network rather than the processor. The releases feed runs on a clock of its own, so it does not wait for that.
 

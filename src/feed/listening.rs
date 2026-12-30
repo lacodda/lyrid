@@ -22,6 +22,13 @@
 //!   The dumps are cut by arrival, so only that day's coverage can be said
 //!   exactly, and ListenBrainz does skip days: a day without its dump must read
 //!   as missing, not as quiet.
+//!
+//! The dumps come in twos, and in either order. The day's own spans the day and
+//! takes ListenBrainz from forty minutes to three hours to write. The other
+//! spans the instant after it, holds next to nothing, carries the higher
+//! number, and is there at midnight. So only a dump of a real span says how far
+//! the reading has come and closes days: an instant's, read while the day's is
+//! still being written, must not shut it out.
 
 use std::collections::HashSet;
 
@@ -46,9 +53,9 @@ const EARLY: i64 = 60 * 60;
 /// full dumps are the better source.
 const KEEP_DAYS: i32 = 13 * 7;
 
-/// The longest span a dump may have and hold no files: a minute, against the
-/// fraction of a second the empty ones measured on 2026-10-16 span.
-const EMPTY_SPAN_SECONDS: f64 = 60.0;
+/// The longest span of an instant's dump, in seconds: a minute, against the
+/// second at most that those measured on 2026-10-16 and 2026-12-30 span.
+const INSTANT_SECONDS: f64 = 60.0;
 
 /// Pairs per INSERT: three parameters each, far inside Postgres's limit.
 const CHUNK: usize = 10_000;
@@ -59,9 +66,11 @@ mod rising {
     pub const RECENT_DAYS: i32 = 7;
     pub const EARLIER_DAYS: i32 = 28;
     /// How much of each window the dumps must cover before anything is called
-    /// rising: three days of the week, a week of the four before it.
-    pub const RECENT_COVER_SECONDS: i64 = 3 * 86_400;
-    pub const EARLIER_COVER_SECONDS: i64 = 7 * 86_400;
+    /// rising: three days of the week, a week of the four before it. Less an
+    /// hour, because a dump is cut some seconds past midnight, and seven of
+    /// them on days apart cover seconds less than seven days.
+    pub const RECENT_COVER_SECONDS: i64 = 3 * 86_400 - 3_600;
+    pub const EARLIER_COVER_SECONDS: i64 = 7 * 86_400 - 3_600;
     /// Listeners added to both sides of the ratio, so a star going from no
     /// one to two people is not a thousandfold rise.
     pub const PRIOR: f64 = 3.0;
@@ -106,11 +115,12 @@ async fn catch_up_holding(conn: &mut PgConnection, dumps: &Dumps) -> Result<Caug
         blocking(move || dumps.incremental()).await?
     };
     let pending = pending(conn, offered).await?;
+    let newest = pending.iter().map(Dump::cut_on).max().unwrap_or_default().to_string();
 
     let mut caught = Caught::default();
     for dump in pending {
         let run = super::begin(conn, Feed::Listening, &dump.name).await?;
-        match count(conn, dumps, &dump, run).await {
+        match count(conn, dumps, &dump, run, dump.cut_on() < newest.as_str()).await {
             Ok(counted) => {
                 caught.dumps += 1;
                 caught.listens += counted.listens;
@@ -126,19 +136,29 @@ async fn catch_up_holding(conn: &mut PgConnection, dumps: &Dumps) -> Result<Caug
     Ok(caught)
 }
 
-/// The dumps after the last one counted, oldest first.
+/// The dumps not yet counted that come after the last day counted, oldest
+/// first.
 ///
-/// After, and not merely not yet counted: a dump older than one already
-/// counted belongs to days already closed, and counting it would reopen them.
-/// One the server stopped offering before it was read is simply passed over --
-/// its days close as partly covered, which is what they are.
+/// After, and not merely not yet counted: a dump older than that belongs to
+/// days already closed, and counting it would reopen them. One the server
+/// stopped offering before it was read is simply passed over -- its days close
+/// as partly covered, which is what they are. An instant's dump moves nothing:
+/// the day's own, with the number before it, may still be on its way.
 async fn pending(conn: &mut PgConnection, offered: Vec<Dump>) -> Result<Vec<Dump>> {
-    let counted: Vec<String> = sqlx::query_scalar("SELECT source FROM feed_run WHERE feed = 'listening' AND finished_at IS NOT NULL AND error IS NULL")
-        .fetch_all(&mut *conn)
-        .await
-        .context("cannot read which dumps were counted")?;
-    let last = counted.iter().filter_map(|name| remote::sequence_of(name)).max();
-    Ok(offered.into_iter().filter(|dump| last.is_none_or(|last| dump.sequence > last)).collect())
+    let counted: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT source, coalesce(extract(epoch FROM span_to - span_from) > $1, true)
+         FROM feed_run WHERE feed = 'listening' AND finished_at IS NOT NULL AND error IS NULL",
+    )
+    .bind(INSTANT_SECONDS)
+    .fetch_all(&mut *conn)
+    .await
+    .context("cannot read which dumps were counted")?;
+    let last = counted.iter().filter(|(_, days)| *days).filter_map(|(name, _)| remote::sequence_of(name)).max();
+    let done: HashSet<&str> = counted.iter().map(|(name, _)| name.as_str()).collect();
+    Ok(offered
+        .into_iter()
+        .filter(|dump| last.is_none_or(|last| dump.sequence > last) && !done.contains(dump.name.as_str()))
+        .collect())
 }
 
 /// What one dump came to.
@@ -162,32 +182,35 @@ pub(crate) struct Gathered {
     pub pairs: Vec<(i32, Uuid, i64)>,
 }
 
-async fn count(conn: &mut PgConnection, dumps: &Dumps, dump: &Dump, run: i64) -> Result<Counted> {
+/// Counts one dump. `overtaken` says that one cut on a later day is on offer.
+async fn count(conn: &mut PgConnection, dumps: &Dumps, dump: &Dump, run: i64, overtaken: bool) -> Result<Counted> {
     let gathered = {
         let dumps = dumps.clone();
         let dump = dump.clone();
         blocking(move || gather(&dumps, &dump)).await?
     };
 
-    // ListenBrainz cuts a second dump a moment after the day's, spanning a
-    // second or less -- sometimes ending before it starts -- and when nothing
-    // arrived in it, it holds no Parquet at all. A dump of any real span with
-    // nothing in it is not that, and is refused rather than counted as quiet.
-    if gathered.files == 0 {
-        let span: f64 = sqlx::query_scalar("SELECT extract(epoch FROM $2::timestamptz - $1::timestamptz)::float8")
-            .bind(&gathered.from)
-            .bind(&gathered.to)
-            .fetch_one(&mut *conn)
-            .await
-            .context("cannot read the dump's span")?;
-        if span > EMPTY_SPAN_SECONDS {
-            bail!("{} spans {span:.0} seconds and holds no Parquet files", dump.name);
-        }
+    let span: f64 = sqlx::query_scalar("SELECT extract(epoch FROM $2::timestamptz - $1::timestamptz)::float8")
+        .bind(&gathered.from)
+        .bind(&gathered.to)
+        .fetch_one(&mut *conn)
+        .await
+        .context("cannot read the dump's span")?;
+    // An instant's dump sometimes ends before it starts, and holds no Parquet
+    // at all when nothing arrived in it. A day's with none is ListenBrainz's
+    // own failure, three times in the last ten days of 2026, and is not written
+    // again. It is refused while it is the latest, where the admin page shows
+    // it, and then passed over: it covers nothing, so its day reads as missing
+    // and not as quiet, and the days after it are counted.
+    let instant = span <= INSTANT_SECONDS;
+    let hollow = gathered.files == 0 && !instant;
+    if hollow && !overtaken {
+        bail!("{} spans {span:.0} seconds and holds no Parquet files", dump.name);
     }
 
     let mut tx = conn.begin().await.context("cannot open the counting transaction")?;
-    let kept = write(&mut tx, &gathered).await?;
-    let closed = close(&mut tx, &gathered.to).await?;
+    let kept = if hollow { 0 } else { write(&mut tx, &gathered).await? };
+    let closed = if instant { 0 } else { close(&mut tx, &gathered.to).await? };
 
     sqlx::query(
         "UPDATE feed_run SET finished_at = now(), span_from = $2::timestamptz, span_to = $3::timestamptz, rows_read = $4, rows_kept = $5

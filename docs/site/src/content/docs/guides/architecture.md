@@ -107,6 +107,7 @@ next to the code it constrains:
 - [0036 · Instruments that see into the dark, each limited by its own thing](https://github.com/lacodda/lyrid/blob/main/docs/adr/0036-instruments-that-see-into-the-dark.md)
 - [0037 · The radio of a station, and a channel without its Shorts](https://github.com/lacodda/lyrid/blob/main/docs/adr/0037-the-radio-of-a-station.md)
 - [0038 · Every channel of a star, and the ones that stay silent](https://github.com/lacodda/lyrid/blob/main/docs/adr/0038-channels-that-stay-silent.md)
+- [0039 · The day's dump and the instant's](https://github.com/lacodda/lyrid/blob/main/docs/adr/0039-the-days-dump-and-the-instants.md)
 
 ## Releases
 

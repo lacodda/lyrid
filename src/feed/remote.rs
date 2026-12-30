@@ -44,6 +44,14 @@ pub struct Dump {
     pub name: String,
 }
 
+impl Dump {
+    /// The day it was cut on, as its name writes it: `20261016`, so that later
+    /// days compare as greater.
+    pub fn cut_on(&self) -> &str {
+        self.name.split('-').nth(3).unwrap_or_default()
+    }
+}
+
 /// The suffix that tells a daily dump's name from a full export's.
 const INCREMENTAL: &str = "-incremental";
 const FULL: &str = "-full";

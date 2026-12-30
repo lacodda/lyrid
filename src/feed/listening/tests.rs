@@ -125,8 +125,10 @@ fn parquet(groups: &[&[Row]]) -> Vec<u8> {
 
 /// The spark tar of one dump, written where the dump server keeps it.
 fn publish(root: &Path, sequence: u32, from: &str, to: &str, files: &[Vec<u8>]) -> Dump {
-    let name = format!("listenbrainz-dump-{sequence}-20261016-000002-incremental");
-    let stem = format!("listenbrainz-spark-dump-{sequence}-20261016-000002-incremental");
+    // Cut on the day it ends, as ListenBrainz names them.
+    let cut_on = to[..10].replace('-', "");
+    let name = format!("listenbrainz-dump-{sequence}-{cut_on}-000002-incremental");
+    let stem = format!("listenbrainz-spark-dump-{sequence}-{cut_on}-000002-incremental");
     let directory = root.join("incremental").join(&name);
     std::fs::create_dir_all(&directory).unwrap();
 
@@ -514,6 +516,126 @@ async fn a_dump_older_than_the_last_one_counted_is_never_read() {
         .collect();
     let pending: Vec<u32> = pending(&mut tx, offered).await.unwrap().into_iter().map(|dump| dump.sequence).collect();
     assert_eq!(pending, vec![2720, 2724]);
+
+    tx.rollback().await.unwrap();
+}
+
+/// Lists on the server's index page every dump published so far.
+fn list(root: &Path) {
+    let directory = root.join("incremental");
+    let links: String = std::fs::read_dir(&directory)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| format!("<a href=\"{0}/\">{0}/</a>\n", entry.file_name().to_string_lossy()))
+        .collect();
+    std::fs::write(directory.join("index.html"), links).unwrap();
+}
+
+#[tokio::test]
+async fn a_day_is_counted_whichever_of_its_two_dumps_came_first() {
+    let Some(pool) = database().await else { return };
+    let mut tx = pool.begin().await.unwrap();
+    world(&mut tx).await;
+    canon(&mut tx, &[A]).await;
+    let heard = |day: i64| {
+        let row = |user| Row {
+            created: DAY + day * 86_400 + 36_000,
+            listened: DAY + day * 86_400 + 35_900,
+            user,
+            artists: vec![A],
+        };
+        parquet(&[&[row(1), row(2)]])
+    };
+    let root = tempfile::tempdir().unwrap();
+    let dumps = Dumps::new(&serve(root.path()).await);
+
+    // Midnight: the instant's dump is there and the day's is still being
+    // written. It is read, and closes nothing.
+    publish(root.path(), 2725, "2026-10-16 00:00:02.9+00", "2026-10-16 00:00:02.6+00", &[]);
+    list(root.path());
+    let caught = catch_up_holding(&mut tx, &dumps).await.unwrap();
+    assert_eq!((caught.dumps, caught.closed), (1, 0));
+
+    // Two hours later: the day's own, with the number before it.
+    publish(root.path(), 2724, "2026-10-15 00:00:02+00", "2026-10-16 00:00:02+00", &[heard(0)]);
+    list(root.path());
+    let caught = catch_up_holding(&mut tx, &dumps).await.unwrap();
+    assert_eq!((caught.dumps, caught.kept, caught.closed), (1, 2, 1));
+    assert_eq!(catch_up_holding(&mut tx, &dumps).await.unwrap(), Caught::default(), "each is read once");
+
+    // The next day's holds nothing at all. While it is the latest it is
+    // refused, and says why.
+    publish(root.path(), 2726, "2026-10-16 00:00:02+00", "2026-10-17 00:00:02+00", &[]);
+    publish(root.path(), 2727, "2026-10-17 00:00:02+00", "2026-10-17 00:00:02+00", &[]);
+    list(root.path());
+    let refused = catch_up_holding(&mut tx, &dumps).await.unwrap_err();
+    assert!(format!("{refused:#}").contains("holds no Parquet files"), "{refused:#}");
+
+    // A day later it is passed over, and what follows it is counted.
+    publish(root.path(), 2728, "2026-10-17 00:00:02+00", "2026-10-18 00:00:02+00", &[heard(2)]);
+    list(root.path());
+    let caught = catch_up_holding(&mut tx, &dumps).await.unwrap();
+    assert_eq!((caught.dumps, caught.kept, caught.closed), (3, 2, 2));
+
+    let days: Vec<(String, i32, Option<i32>)> = sqlx::query_as("SELECT to_char(day, 'MM-DD'), covered_seconds, listeners FROM listening_day ORDER BY day")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        days,
+        vec![
+            ("10-15".to_string(), 86_398, Some(2)),
+            ("10-16".to_string(), 2, Some(0)),
+            ("10-17".to_string(), 86_398, Some(2)),
+            ("10-18".to_string(), 2, None),
+        ],
+        "the sixteenth is missing, and not quiet"
+    );
+
+    tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+async fn days_an_instant_closed_are_opened_again() {
+    let Some(pool) = database().await else { return };
+    let mut tx = pool.begin().await.unwrap();
+    world(&mut tx).await;
+    // The fifteenth was read. An instant's dump then closed the sixteenth, and
+    // the second it held of it counted a star.
+    sqlx::raw_sql(
+        "INSERT INTO feed_run (feed, source, finished_at, rows_read, rows_kept, span_from, span_to) VALUES
+             ('listening', 'whole', now(), 9, 9, '2026-10-15 00:00:02+00', '2026-10-16 00:00:02+00'),
+             ('listening', 'instant', now(), 1, 1, '2026-10-17 00:00:02+00', '2026-10-17 00:00:03+00');
+         INSERT INTO listening_day (day, covered_seconds, listeners, closed_at) VALUES
+             ('2026-10-15', 86398, 20, now()), ('2026-10-16', 2, 5, now()), ('2026-10-17', 1, NULL, NULL);
+         INSERT INTO artist_day (day, artist_mbid, listeners) VALUES
+             ('2026-10-15', '00000000-0000-0000-0000-00000000000a', 9), ('2026-10-16', '00000000-0000-0000-0000-00000000000a', 2)",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    sqlx::raw_sql(include_str!("../../../migrations/0025_days_closed_too_early.sql"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    let days: Vec<(String, Option<i32>, bool, i64)> = sqlx::query_as(
+        "SELECT to_char(day, 'MM-DD'), listeners, closed_at IS NOT NULL, (SELECT count(*) FROM artist_day a WHERE a.day = d.day)
+         FROM listening_day d ORDER BY day",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        days,
+        vec![
+            ("10-15".to_string(), Some(20), true, 1),
+            ("10-16".to_string(), None, false, 0),
+            ("10-17".to_string(), None, false, 0),
+        ]
+    );
 
     tx.rollback().await.unwrap();
 }
