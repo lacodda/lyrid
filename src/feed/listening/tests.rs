@@ -523,13 +523,15 @@ async fn a_dump_older_than_the_last_one_counted_is_never_read() {
 /// Lists on the server's index page every dump published so far.
 fn list(root: &Path) {
     let directory = root.join("incremental");
-    let links: String = std::fs::read_dir(&directory)
-        .unwrap()
-        .map(|entry| entry.unwrap())
-        .filter(|entry| entry.path().is_dir())
-        .map(|entry| format!("<a href=\"{0}/\">{0}/</a>\n", entry.file_name().to_string_lossy()))
-        .collect();
-    std::fs::write(directory.join("index.html"), links).unwrap();
+    let mut page = String::new();
+    for entry in std::fs::read_dir(&directory).unwrap() {
+        let entry = entry.unwrap();
+        if entry.path().is_dir() {
+            let name = entry.file_name().into_string().unwrap();
+            page.push_str(&["<a href=\"", &name, "/\">", &name, "/</a>\n"].concat());
+        }
+    }
+    std::fs::write(directory.join("index.html"), page).unwrap();
 }
 
 #[tokio::test]
