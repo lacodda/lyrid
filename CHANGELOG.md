@@ -2,6 +2,24 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.32.0] - 2026-12-30
+
+### Bug Fixes
+- Judge a channel only where YouTube plays
+- Count a day whichever of its two dumps comes first
+
+### Build
+- Move TLS to aws-lc-rs and update the stack
+
+### Features
+- Try every channel of a star, pass over silent ones
+
+### Refactoring
+- Gather the export's listens in a function of their own
+
+### Testing
+- Build the stand-in index page without collecting formats
+
 ## [0.31.0] - 2026-12-11
 
 ### Bug Fixes
