@@ -912,6 +912,32 @@ fn current_year() -> i16 {
     i16::try_from(OffsetDateTime::now_utc().year()).unwrap_or(i16::MAX)
 }
 
+/// Every listen, as the ledger holds it. This can be long -- it is the whole of
+/// what the account has heard, history and files included -- and that is the
+/// point: the export is the rows, not a summary of them.
+async fn export_listens(pool: &PgPool, user_id: i32) -> sqlx::Result<Vec<serde_json::Value>> {
+    let listens = sqlx::query_as::<_, ListenRow>(
+        "SELECT listened_at, recording, artist_mbids, seconds, light, minutes, source FROM listen WHERE user_id = $1 ORDER BY listened_at, recording",
+    )
+    .bind(user_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(listens
+        .into_iter()
+        .map(|(listened_at, recording, artists, seconds, light, minutes, source)| {
+            serde_json::json!({
+                "listened_at": stamp(listened_at),
+                "source": source,
+                "recording": recording,
+                "artist_mbids": artists,
+                "seconds": seconds,
+                "light": light,
+                "minutes": minutes,
+            })
+        })
+        .collect())
+}
+
 /// The channels an account reported as silent, as an export lists them.
 async fn export_silence(pool: &PgPool, user_id: i32) -> sqlx::Result<Vec<serde_json::Value>> {
     let reported =
@@ -966,16 +992,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         .fetch_optional(pool)
         .await?;
 
-    // Every listen, as the ledger holds it. This can be long -- it is the
-    // whole of what the account has heard, history and files included -- and
-    // that is the point: the export is the rows, not a summary of them.
-    let listens = sqlx::query_as::<_, ListenRow>(
-        "SELECT listened_at, recording, artist_mbids, seconds, light, minutes, source FROM listen WHERE user_id = $1 ORDER BY listened_at, recording",
-    )
-    .bind(user_id)
-    .fetch_all(pool)
-    .await?;
-
+    let listens = export_listens(pool, user_id).await?;
     let (openings, contracts) = export_progress(pool, user_id).await?;
     let flights = export_flights(pool, user_id).await?;
     let purchases = export_purchases(pool, user_id).await?;
@@ -1025,18 +1042,7 @@ async fn gather_export(pool: &PgPool, user_id: i32) -> sqlx::Result<Option<serde
         "looks": looks,
         "probes": probes,
         "silent_channels": silent_channels,
-        "listens": listens
-            .into_iter()
-            .map(|(listened_at, recording, artists, seconds, light, minutes, source)| serde_json::json!({
-                "listened_at": stamp(listened_at),
-                "source": source,
-                "recording": recording,
-                "artist_mbids": artists,
-                "seconds": seconds,
-                "light": light,
-                "minutes": minutes,
-            }))
-            .collect::<Vec<_>>(),
+        "listens": listens,
     })))
 }
 
