@@ -32,7 +32,7 @@ interface Props {
   /** Compares this star with the held one. */
   onCompare: (side: Side) => void
   /** Plays this star's channel in the one player. */
-  onListen: (uploads: string, name: string, mbid: string) => void
+  onListen: (channels: string[], name: string, mbid: string) => void
   /** A link out to hear this star was followed. */
   onFollow: (mbid: string, name: string) => void
   /** Starts the radio of a nebula. */
@@ -242,10 +242,10 @@ export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, p
 
           <Listen
             links={artist.listen}
-            uploads={artist.youtube_uploads}
+            channels={artist.channels}
             radio={artist.radio}
             playing={sounding === artist.id}
-            onPlay={uploads => onListen(uploads, artist.name, artist.mbid)}
+            onPlay={() => onListen(artist.channels, artist.name, artist.mbid)}
             onFollow={() => onFollow(artist.mbid, artist.name)}
             onRadio={onRadio}
           />
@@ -430,7 +430,7 @@ function Extract({ text }: { text: string }) {
  */
 function Listen({
   links,
-  uploads,
+  channels,
   radio,
   playing,
   onPlay,
@@ -438,10 +438,10 @@ function Listen({
   onRadio,
 }: {
   links: Link[]
-  uploads: string | null
+  channels: string[]
   radio: Nebula | null
   playing: boolean
-  onPlay: (uploads: string) => void
+  onPlay: () => void
   onFollow: () => void
   onRadio: (nebula: Nebula) => void
 }) {
@@ -450,10 +450,10 @@ function Listen({
   return (
     <>
       <SectionLabel>{t('card.listen')}</SectionLabel>
-      {(uploads || radio) && (
+      {(channels.length > 0 || radio) && (
         <div className="flex flex-wrap gap-1.5">
-          {uploads && (
-            <Button variant="soft" size="sm" disabled={playing} onClick={() => onPlay(uploads)}>
+          {channels.length > 0 && (
+            <Button variant="soft" size="sm" disabled={playing} onClick={onPlay}>
               {playing ? t('card.playing') : t('card.play')}
             </Button>
           )}

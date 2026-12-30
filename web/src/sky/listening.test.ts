@@ -3,12 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Station } from '@/api'
 import {
   anotherSignal,
+  channelOf,
   type DarkListening,
   faint,
   follows,
   givesUp,
   HEARD_AFTER_MS,
   heardClock,
+  listsOf,
   localDay,
   longForm,
   patience,
@@ -17,12 +19,13 @@ import {
   refill,
   sounding,
   stepRadio,
+  unanswered,
   type RadioListening,
   uploadIndex,
   worthTrying,
 } from './listening'
 
-const station = (id: number): Station => ({ id, mbid: `mbid-${String(id)}`, name: `Star ${String(id)}`, x: id, y: -id, uploads: `UU${String(id)}` })
+const station = (id: number): Station => ({ id, mbid: `mbid-${String(id)}`, name: `Star ${String(id)}`, x: id, y: -id, channels: [`UU${String(id)}`] })
 
 const radio = (ids: number[], at: number): RadioListening => ({
   kind: 'radio',
@@ -123,34 +126,63 @@ describe('when a radio gives up', () => {
 
 describe('the channels known to be silent', () => {
   it('are passed over while there is anything else to play', () => {
-    expect(worthTrying([1, 2, 3].map(station), new Set([2])).map(s => s.id)).toEqual([1, 3])
+    expect(worthTrying([1, 2, 3].map(station), new Set(['UU2'])).map(s => s.id)).toEqual([1, 3])
+  })
+
+  it('leave a star the channels that are left', () => {
+    const two = { ...station(1), channels: ['UUdead', 'UUlive'] }
+    expect(worthTrying([two], new Set(['UUdead']))[0]?.channels).toEqual(['UUlive'])
   })
 
   it('are tried again rather than leaving a radio with nothing', () => {
-    expect(worthTrying([1, 2].map(station), new Set([1, 2])).map(s => s.id)).toEqual([1, 2])
+    const two = { ...station(1), channels: ['UU1', 'UUtoo'] }
+    expect(worthTrying([two, station(2)], new Set(['UU1', 'UUtoo', 'UU2']))).toEqual([two, station(2)])
   })
 })
 
-describe('the two lists of a channel', () => {
+describe('the lists a star is asked for', () => {
   it('asks for the uploads without Shorts by the same channel id', () => {
     expect(longForm('UUBVqdwqJHO5fSQskJb8BljA')).toBe('UULFBVqdwqJHO5fSQskJb8BljA')
     // Only the prefix: a channel id may well hold the letters again.
     expect(longForm('UUaaUUaaUUaaUUaaUUaaUUaa')).toBe('UULFaaUUaaUUaaUUaaUUaaUUaa')
   })
 
-  it('costs a dead channel less than the one list did', () => {
-    const { long, all } = patience(350)
-    expect(long + all).toBe(4_000)
+  it('are the better list of every channel first, and three channels at the most', () => {
+    expect(listsOf(['UUa', 'UUb'])).toEqual(['UULFa', 'UULFb', 'UUa', 'UUb'])
+    expect(listsOf(['UUa', 'UUb', 'UUc', 'UUd'])).toEqual(['UULFa', 'UULFb', 'UULFc', 'UUa', 'UUb', 'UUc'])
+    expect(channelOf('UULFa')).toBe('UUa')
+    expect(channelOf('UUa')).toBe('UUa')
+  })
+
+  it('call a channel silent once both of its own were waited out, and not before', () => {
+    const nothing = new Set<string>()
+    expect(unanswered(['UUa', 'UUb'], 2, nothing)).toEqual([])
+    expect(unanswered(['UUa', 'UUb'], 3, nothing)).toEqual(['UUa'])
+    expect(unanswered(['UUa', 'UUb'], 4, nothing)).toEqual(['UUa', 'UUb'])
+    // An answer that came late, or an empty one, is an answer.
+    expect(unanswered(['UUa', 'UUb'], 4, new Set(['UUa']))).toEqual(['UUb'])
+    // A fourth channel was never asked, so nothing is known of it.
+    expect(unanswered(['UUa', 'UUb', 'UUc', 'UUd'], 6, nothing)).toEqual(['UUa', 'UUb', 'UUc'])
+  })
+
+  it('cost a dead star less than the one list did', () => {
+    const total = (waits: number[]) => waits.reduce((sum, wait) => sum + wait, 0)
+    const one = patience(350, 2)
+    expect(total(one)).toBe(4_000)
+    expect(total(patience(350, 4)), 'a second channel costs no more').toBe(4_000)
     // The slowest live answer measured, for each list, came within a second.
-    expect(long).toBeGreaterThan(1_000)
-    expect(all).toBeGreaterThan(2_000)
+    for (const lists of [2, 4, 6]) {
+      const waits = patience(350, lists)
+      expect(waits).toHaveLength(lists)
+      expect(Math.min(...waits)).toBeGreaterThanOrEqual(1_000)
+    }
   })
 
   it('waits longer where the player itself was slow to load, up to a ceiling', () => {
-    const slow = patience(2_800)
     // Throttled 3G: the list came 2.3 s after a player that took 2.8.
-    expect(slow.long).toBeGreaterThan(2_400)
-    const { long, all } = patience(17_000)
+    expect(patience(2_800, 2)[0]).toBeGreaterThan(2_400)
+    expect(patience(2_800, 4)[0]).toBeGreaterThan(2_400)
+    const [long = 0, all = 0] = patience(17_000, 2)
     expect(long + all).toBe(15_000)
   })
 })

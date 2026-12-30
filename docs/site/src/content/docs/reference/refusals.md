@@ -102,6 +102,8 @@ An address under `/api` that is not a route answers `404` with `no_such_route`, 
 | `canon_unsearchable` | 500 | the canon could not be searched |
 | `ids_malformed` | 400 | ids must be 1 to 50 numbers separated by commas (carries `max`) |
 | `same_star` | 400 | a star compared with itself has nothing to show |
+| `channels_malformed` | 400 | a report names 1 to 64 channels (carries `max`) |
+| `silence_not_kept` | 500 | which channels were silent could not be written down |
 | `day_malformed` | 400 | day must be a date written YYYY-MM-DD |
 | `youth_unknown` | 400 | that youth is not one the canon can answer for |
 | `youth_unreadable` | 500 | the stars of that youth could not be read |

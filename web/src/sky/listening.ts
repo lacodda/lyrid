@@ -194,15 +194,17 @@ export function givesUp(radio: RadioListening, broken: ReadonlySet<number>): 'lo
 }
 
 /**
- * The stations worth trying: those not already known to be silent, or all of
- * them when nothing else is left.
+ * The stations worth trying, each with the channels worth trying: those not
+ * already known to be silent, or everything when nothing else is left.
  *
- * Whether a channel plays outside YouTube does not change within a visit, and
+ * Whether a channel plays outside YouTube does not change from day to day, and
  * a small radio comes round to the same dead ones every few songs. Each costs
  * its whole wait again unless it is remembered.
  */
-export function worthTrying(stations: readonly Station[], silent: ReadonlySet<number>): Station[] {
-  const left = stations.filter(station => !silent.has(station.id))
+export function worthTrying(stations: readonly Station[], silent: ReadonlySet<string>): Station[] {
+  const left = stations
+    .map(station => ({ ...station, channels: station.channels.filter(channel => !silent.has(channel)) }))
+    .filter(station => station.channels.length > 0)
   return left.length > 0 ? left : [...stations]
 }
 
@@ -220,35 +222,68 @@ export function longForm(uploads: string): string {
   return uploads.replace(/^UU/, 'UULF')
 }
 
-/** How long to wait for each of a channel's two lists, in milliseconds. */
-export interface Patience {
-  /** For the uploads without Shorts, before the full list is asked for. */
-  long: number
-  /** For the full list, before the channel is given up on. */
-  all: number
+/**
+ * The most of a star's channels a player tries. Of the canon's 1,455 stars with
+ * more than one, fourteen have more than three.
+ */
+const MOST_CHANNELS = 3
+
+/**
+ * The lists a player asks a star for, one after another until one answers: the
+ * uploads without Shorts of each of its channels, and then everything of each.
+ *
+ * Every channel's better list before anyone's worse one: where the first
+ * channel is dead, which is why there is a second question at all, the other
+ * channel's is the likelier to answer. Measured on thirty stars with two: the
+ * first channel answered for fourteen, only the second for seven.
+ */
+export function listsOf(channels: readonly string[]): string[] {
+  const tried = channels.slice(0, MOST_CHANNELS)
+  return [...tried.map(longForm), ...tried]
+}
+
+/** The channel a list belongs to, by its uploads playlist. */
+export function channelOf(list: string): string {
+  return list.replace(/^UULF/, 'UU')
 }
 
 /**
- * How long a channel may stay silent before it is given up on, once the player
- * is ready to be asked.
+ * The channels that were asked for everything they have and answered nothing.
+ *
+ * `waited` is how many of the star's lists have had their whole wait, and
+ * `answered` the channels something came from, late or empty as it may have
+ * been. A channel with a list still unasked, or asked a moment ago, is not
+ * silent: nobody knows yet.
+ */
+export function unanswered(channels: readonly string[], waited: number, answered: ReadonlySet<string>): string[] {
+  const asked = new Set(listsOf(channels).slice(0, waited))
+  return channels.slice(0, MOST_CHANNELS).filter(channel => asked.has(longForm(channel)) && asked.has(channel) && !answered.has(channel))
+}
+
+/**
+ * How long each of a star's `lists` may stay silent before the next is asked
+ * for, and after the last the star is given up on: in milliseconds, counted
+ * from the player being ready to be asked.
  *
  * A channel whose uploads cannot be listed -- closed, emptied, or kept from
  * embedding -- does not answer at all: no state, no error, a black box for as
  * long as anyone waits. Measured on some two hundred channels, a live one
  * answers within a second of being asked, so four seconds in all is room to
  * spare, and with so many dead ones every second here is a second of silence
- * between songs. Both lists share the four: asking for the second while the
- * first is still on its way does no harm, since whichever arrives is played.
+ * between songs. The two lists of a channel share the four, and so do the four
+ * lists of two channels: asking for the next while the last is still on its way
+ * does no harm, since whichever arrives is played. No list gets less than a
+ * second, so a third channel makes it six.
  *
  * On a slow network everything takes longer, and how long the player itself
  * took to load (`loaded`, in milliseconds) says how slow it is: on a throttled
  * 3G the player took 2.8 s and the list 2.3 s more. So the wait grows with it,
  * to a ceiling -- a channel that will not play is still one to leave.
  */
-export function patience(loaded: number): Patience {
+export function patience(loaded: number, lists: number): number[] {
   const whole = Math.min(Math.max(4_000, loaded * 4), 15_000)
-  const long = whole * 0.3
-  return { long, all: whole - long }
+  if (lists <= 2) return [whole * 0.3, whole * 0.7]
+  return Array.from({ length: lists }, () => whole / 4)
 }
 
 /** How far back into a channel's uploads a radio reaches for one song. */

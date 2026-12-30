@@ -47,6 +47,7 @@ import { aimInto, clearMiddle, FAR_ASIDE, freeRoom, pointedAt, sheetPlace, useLa
 import { anotherSignal, faint, follows, givesUp, localDay, newSeed, refill, sounding, stepRadio, worthTrying, type Listening } from '@/sky/listening'
 import { signalFrom } from '@/sky/signal'
 import { useRegion } from '@/sky/region'
+import { forgetSilent, foundSilent, rememberSilent, reportSilent, silentChannels } from '@/sky/silence'
 import { fetchArtist, fetchRadio, fetchSignal, fetchStars, type Hit, type RadioSource, type Station } from '@/api'
 import { AccountPanel } from '@/AccountPanel'
 import { ListeningPanel } from '@/ListeningPanel'
@@ -202,10 +203,23 @@ export function App() {
   // channel taken down; many is YouTube out of reach, and a radio skipping its
   // whole queue in seconds helps nobody (see `givesUp`).
   const broken = useRef(new Set<number>())
-  // The channels this visit has found silent, for the queues to come. A star
-  // joins them only once another has played after it: silence before that may
-  // as well be the connection.
-  const silent = useRef(new Set<number>())
+  // The channels known to be silent, for the queues to come: what this browser
+  // found in the last month, and what this visit has. One joins them only once
+  // another has played after it -- silence before that may as well be the
+  // connection -- and until then it waits in `quiet`, or in `refused` when the
+  // channel did answer and it was its video that would not play here: that is
+  // worth passing over today and no longer.
+  const [knownSilent] = useState(silentChannels)
+  const silent = useRef(knownSilent)
+  const quiet = useRef(new Set<string>())
+  const refused = useRef(new Set<string>())
+  const startAfresh = useCallback(() => {
+    generation.current += 1
+    broken.current.clear()
+    quiet.current.clear()
+    refused.current.clear()
+    return generation.current
+  }, [])
   // The last star that really sounded, which is what tells a channel that will
   // not play from one that stopped playing.
   const sounded = useRef<number | null>(null)
@@ -281,8 +295,7 @@ export function App() {
 
   const startRadio = useCallback(
     (source: RadioSource) => {
-      generation.current += 1
-      const mine = generation.current
+      const mine = startAfresh()
       const seed = newSeed()
       setListenNote(null)
       fetchRadio(source, seed).then(
@@ -293,7 +306,6 @@ export function App() {
             return
           }
           count('radio_started')
-          broken.current.clear()
           setListening({ kind: 'radio', source, stations: worthTrying(stations, silent.current), at: 0, seed })
         },
         () => {
@@ -301,22 +313,30 @@ export function App() {
         }
       )
     },
-    [t]
+    [startAfresh, t]
   )
 
-  // The card is always the picked star's, so its place comes from there.
-  const playChannel = useCallback((uploads: string, name: string, mbid: string) => {
-    const star = pickedRef.current
-    if (!star) return
-    generation.current += 1
-    count('listen_opened')
-    setListenNote(null)
-    setListening({ kind: 'channel', station: { id: star.artistId, mbid, name, x: star.x, y: star.y, uploads } })
+  // One star's own channels, as they are worth trying.
+  const playStar = useCallback((star: Station) => {
+    const [station = star] = worthTrying([star], silent.current)
+    setListening({ kind: 'channel', station })
   }, [])
 
+  // The card is always the picked star's, so its place comes from there.
+  const playChannel = useCallback(
+    (channels: string[], name: string, mbid: string) => {
+      const star = pickedRef.current
+      if (!star) return
+      startAfresh()
+      count('listen_opened')
+      setListenNote(null)
+      playStar({ id: star.artistId, mbid, name, x: star.x, y: star.y, channels })
+    },
+    [startAfresh, playStar]
+  )
+
   const tuneSignal = useCallback(() => {
-    generation.current += 1
-    const mine = generation.current
+    const mine = startAfresh()
     const day = localDay(new Date())
     setTuning('signal')
     setListenNote(null)
@@ -324,14 +344,17 @@ export function App() {
       stars => {
         if (mine !== generation.current) return
         setTuning(null)
-        const first = stars[0]
+        // The day's list is everyone's, in one order; the ones known here to
+        // be silent are what the player would only have passed over.
+        const stations = worthTrying(stars, silent.current)
+        const first = stations[0]
         if (!first) {
           setListenNote(t('listen.noSignal'))
           return
         }
         count('signal_heard')
         // A listener already looking at the star has found it.
-        setListening({ kind: 'signal', stations: stars, at: 0, day, found: pickedRef.current?.artistId === first.id })
+        setListening({ kind: 'signal', stations, at: 0, day, found: pickedRef.current?.artistId === first.id })
       },
       () => {
         if (mine !== generation.current) return
@@ -339,20 +362,20 @@ export function App() {
         setListenNote(t('listen.failed'))
       }
     )
-  }, [t])
+  }, [startAfresh, t])
 
   // The radio from the dark: another star out of it at every press, faint and
   // unnamed until the view has come close to it.
   const tuneDark = useCallback(() => {
-    generation.current += 1
-    const mine = generation.current
+    const mine = startAfresh()
     setTuning('dark')
     setListenNote(null)
     fetchDarkSignal().then(
       stars => {
         if (mine !== generation.current) return
         setTuning(null)
-        const first = stars[0]
+        const stations = worthTrying(stars, silent.current)
+        const first = stations[0]
         if (!first) {
           setListening(null)
           setListenNote(t('listen.noDark'))
@@ -360,7 +383,7 @@ export function App() {
         }
         count('dark_heard')
         sounded.current = null
-        setListening({ kind: 'dark', stations: stars, at: 0, found: pickedRef.current?.artistId === first.id })
+        setListening({ kind: 'dark', stations, at: 0, found: pickedRef.current?.artistId === first.id })
       },
       (failure: unknown) => {
         if (mine !== generation.current) return
@@ -368,7 +391,7 @@ export function App() {
         setListenNote(explain(failure, 'listen.failed'))
       }
     )
-  }, [t])
+  }, [startAfresh, t])
 
   // The radio one station along. Past the end of the queue it carries on into
   // a fresh one on a new seed; the view goes along only for a listener whose
@@ -411,20 +434,38 @@ export function App() {
 
   const onEnded = useCallback(() => moveRadio(1), [moveRadio])
 
-  const onPlaying = useCallback(() => {
-    for (const id of broken.current) silent.current.add(id)
-    broken.current.clear()
-    sounded.current = sounding(listeningRef.current)?.id ?? null
-    setListenNote(null)
-  }, [])
+  const hasAccount = me !== null
+  const onPlaying = useCallback(
+    (channel: string | null, beside: string[]) => {
+      const star = sounding(listeningRef.current)
+      const playing = channel === null ? (star?.channels ?? []) : [channel]
+      const found = foundSilent([...quiet.current, ...beside], silent.current, playing)
+      for (const one of playing) refused.current.delete(one)
+      for (const one of [...found, ...refused.current]) silent.current.add(one)
+      if (found.length > 0) {
+        rememberSilent(found)
+        // Only an account's word is counted, and it is not worth a line on the
+        // screen when it does not arrive: the next listener finds out again.
+        if (hasAccount) reportSilent(found).catch(() => undefined)
+      }
+      if (channel !== null && silent.current.delete(channel)) forgetSilent(channel)
+      broken.current.clear()
+      quiet.current.clear()
+      refused.current.clear()
+      sounded.current = star?.id ?? null
+      setListenNote(null)
+    },
+    [hasAccount]
+  )
 
   // A radio skips a station that will not play, and the signal falls back to
   // the next star of the day's list -- the same fallback for everyone, so the
   // signal stays one signal. A signal from the dark falls back to another star
   // somewhere else, but only before it has sounded or been reached. A channel
   // says so and stays: the star is still worth going to.
-  const onBroken = useCallback(() => {
+  const onBroken = useCallback((unheard: string[]) => {
     const current = listeningRef.current
+    for (const channel of sounding(current)?.channels ?? []) (unheard.includes(channel) ? quiet : refused).current.add(channel)
     if (current?.kind === 'dark') {
       const next = anotherSignal(current, sounded.current === sounding(current)?.id)
       if (next) setListening({ ...next, found: pickedRef.current?.artistId === sounding(next)?.id })
@@ -1016,17 +1057,17 @@ export function App() {
       const name = home?.name ?? star.name
       if (x === null || y === null) return
       goTo({ artistId: id, x, y })
-      generation.current += 1
-      if (home?.uploads) {
+      startAfresh()
+      if (home && home.channels.length > 0) {
         count('listen_opened')
         setListenNote(t('expedition.landed', { name }))
-        setListening({ kind: 'channel', station: { id, mbid: home.mbid, name, x, y, uploads: home.uploads } })
+        playStar({ id, mbid: home.mbid, name, x, y, channels: home.channels })
       } else {
         setListening(null)
         setListenNote(t('expedition.silent', { name }))
       }
     },
-    [person, keepExpedition, refreshSky, goTo, t]
+    [person, keepExpedition, refreshSky, goTo, startAfresh, playStar, t]
   )
 
   // What the signed-in person's listening has come to. Read when someone signs

@@ -128,7 +128,8 @@ export interface Artist {
   /** Where this artist can be heard, from the canon's own links. */
   listen: Link[]
   /** Playlist id that embeds the artist's YouTube channel, when there is one. */
-  youtube_uploads: string | null
+  /** The uploads playlists of its channels, in the order to try them; empty when nothing can be played here. */
+  channels: string[]
   /**
    * The radio this star belongs to, decided by the server: its main style when
    * that radio has enough to play, else its main genre. `null` when neither has
@@ -380,7 +381,7 @@ export interface Nebula {
  */
 export type RadioSource = Nebula | { kind: 'label'; id: number; name: string } | { kind: 'scene'; qid: number; name: string }
 
-/** A star that can be played: where it is, and its channel's uploads. */
+/** A star that can be played: where it is, and the uploads of its channels, in the order to try them. */
 export interface Station {
   id: number
   /** What a person's progress names the star by: `id` changes with the canon. */
@@ -388,7 +389,7 @@ export interface Station {
   name: string
   x: number
   y: number
-  uploads: string
+  channels: string[]
 }
 
 /** Where a radio's queue is asked for. */

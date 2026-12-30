@@ -18,9 +18,9 @@ export interface PortStar {
   y: number | null
 }
 
-/** The home port, with the channel the player lands on when it has one. */
+/** The home port, with the channels the player lands on: none, when no channel of it embeds. */
 export interface Home extends PortStar {
-  uploads: string | null
+  channels: string[]
 }
 
 /** A station a contract is about: a label by its Discogs id, or a scene by its Wikidata place. */

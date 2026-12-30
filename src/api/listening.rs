@@ -18,16 +18,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, routing::get, routing::post};
 use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, PgExecutor, PgPool};
+use time::{Date, OffsetDateTime};
 use tokio::sync::Mutex;
 
-use crate::api::artists::channel_of;
+use crate::api::artists::channels_of;
 use crate::api::dossiers::plain_name;
 use crate::api::refusal::Refusal;
+use crate::api::scrobbling::signed_in;
 use crate::app::AppState;
 use crate::layout::tiles::brightness;
 
@@ -37,6 +39,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/labels/{id}/radio", get(label_radio))
         .route("/api/scenes/{qid}/radio", get(scene_radio))
         .route("/api/signal", get(signal))
+        .route("/api/me/silent-channels", post(report_silent))
 }
 
 /// A star that can be played: where it is, and what to play.
@@ -49,8 +52,9 @@ pub struct Station {
     pub name: String,
     pub x: f32,
     pub y: f32,
-    /// The uploads playlist of the artist's channel.
-    pub uploads: String,
+    /// The uploads playlists of the artist's channels, never empty: the ones
+    /// found silent are left out, and a star with no other is no station.
+    pub channels: Vec<String>,
 }
 
 /// A playable star, with what a radio and a signal need to choose it.
@@ -69,6 +73,9 @@ struct Tuned {
 /// Every playable star of one layout.
 pub struct Tuning {
     layout: LayoutKey,
+    /// The day it was read. A channel found silent comes back after a month,
+    /// and it is the next day's reading that brings it.
+    day: Date,
     /// The listeners of the layout's brightest star, which every other star
     /// is dimmed against.
     brightest: f32,
@@ -89,6 +96,7 @@ impl Tuning {
     pub(crate) fn of(stations: Vec<Station>) -> Self {
         Self {
             layout: LayoutKey { id: 1, created: 0 },
+            day: today(),
             brightest: 1.0,
             stars: stations
                 .into_iter()
@@ -102,6 +110,27 @@ impl Tuning {
                 .collect(),
         }
     }
+
+    /// The same sky without these channels: a star left with none is no
+    /// station any more.
+    fn without(&self, silent: &HashSet<String>) -> Self {
+        let mut stars = self.stars.clone();
+        for star in &mut stars {
+            star.station.channels.retain(|channel| !silent.contains(channel));
+        }
+        stars.retain(|star| !star.station.channels.is_empty());
+        Self {
+            layout: self.layout,
+            day: self.day,
+            brightest: self.brightest,
+            stars,
+        }
+    }
+}
+
+/// The server's day, which is only what a tuning's age is counted in.
+fn today() -> Date {
+    OffsetDateTime::now_utc().date()
 }
 
 /// The current layout, as anything placing stars on it needs to know it.
@@ -120,7 +149,8 @@ pub(crate) struct LayoutKey {
     created: i64,
 }
 
-/// The tuning, held between requests and rebuilt when the layout changes.
+/// The tuning, held between requests and rebuilt when the layout changes, and
+/// once a day.
 ///
 /// A mutex rather than a read-write lock: the only slow path is a rebuild, and
 /// two requests that both find the tuning stale should not both read ten
@@ -156,12 +186,21 @@ impl Dial {
             return Ok(None);
         };
         let mut held = self.0.lock().await;
-        if let Some(tuning) = held.as_ref().filter(|tuning| tuning.layout == layout) {
+        if let Some(tuning) = held.as_ref().filter(|tuning| tuning.layout == layout && tuning.day == today()) {
             return Ok(Some(Arc::clone(tuning)));
         }
         let tuning = Arc::new(tune(&mut connection, layout, dark_after()).await?);
         *held = Some(Arc::clone(&tuning));
         Ok(Some(tuning))
+    }
+
+    /// Takes channels off the air at once, in what is held: reading ten
+    /// thousand rows again to leave one out would be a poor trade.
+    async fn mute(&self, silent: &HashSet<String>) {
+        let mut held = self.0.lock().await;
+        if let Some(tuning) = held.as_mut() {
+            *tuning = Arc::new(tuning.without(silent));
+        }
     }
 }
 
@@ -249,18 +288,39 @@ async fn tune(connection: &mut PgConnection, layout: LayoutKey, drawn: usize) ->
     .fetch_all(&mut *connection)
     .await?;
 
-    // One station per artist, on the channel its card plays: the rows come in
+    // A report that has run out says nothing any more, and the charter says it
+    // is kept for a month. Here because this runs once a day and at the start.
+    sqlx::query("DELETE FROM channel_silence WHERE reported_on <= current_date - 30")
+        .execute(&mut *connection)
+        .await?;
+    let silent: HashSet<String> = sqlx::query_scalar("SELECT channel FROM silent_channel")
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .collect();
+
+    // One station per artist, on the channels its card plays: the rows come in
     // artist order, so each artist's links arrive together.
     let stars = rows
         .chunk_by(|a, b| a.0 == b.0)
         .filter_map(|links| {
             let (id, mbid, name, x, y, listeners, _, genre, style) = links[0].clone();
-            let uploads = channel_of(links.iter().map(|link| link.6.as_str()))?;
+            let channels = channels_of(links.iter().map(|link| link.6.as_str()), &silent);
+            if channels.is_empty() {
+                return None;
+            }
             // After the edge in the tile order: dimmer, or as bright and
             // later by id.
             let dark = edge.is_some_and(|(edge_listeners, edge_id)| edge_listeners.total_cmp(&listeners).then(id.cmp(&edge_id)).is_gt());
             Some(Tuned {
-                station: Station { id, mbid, name, x, y, uploads },
+                station: Station {
+                    id,
+                    mbid,
+                    name,
+                    x,
+                    y,
+                    channels,
+                },
                 brightness: brightness(listeners, brightest),
                 dark,
                 genre,
@@ -268,7 +328,12 @@ async fn tune(connection: &mut PgConnection, layout: LayoutKey, drawn: usize) ->
             })
         })
         .collect();
-    Ok(Tuning { layout, brightest, stars })
+    Ok(Tuning {
+        layout,
+        day: today(),
+        brightest,
+        stars,
+    })
 }
 
 /// A nebula a radio can play: a genre or a style, by the name the sky writes.
@@ -589,6 +654,78 @@ async fn signal(State(state): State<AppState>, Query(query): Query<SignalQuery>)
     }
 }
 
+/// The most channels one report may name: more than a page finds silent
+/// between two that play, since a radio gives up long before.
+pub const MOST_SILENT: usize = 64;
+
+#[derive(Deserialize)]
+struct Silence {
+    /// The channels, each by the uploads playlist the player was given.
+    channels: Vec<String>,
+}
+
+/// The channels a listener's player got no answer from, once another had
+/// played after them -- silence before that may as well be the connection.
+///
+/// Counted per account, and a channel leaves the air when enough of them say
+/// the same: see `silent_channel` in the migrations for how many and for how
+/// long. Nothing here asks `YouTube` anything (ADR 0038).
+async fn report_silent(State(state): State<AppState>, headers: HeaderMap, Json(silence): Json<Silence>) -> Response {
+    if silence.channels.is_empty() || silence.channels.len() > MOST_SILENT {
+        return Refusal::ChannelsMalformed.into_response();
+    }
+    let user = match signed_in(&state.pool, &headers).await {
+        Ok(user) => user,
+        Err(refused) => return refused.into_response(),
+    };
+    let muted = match state.pool.acquire().await {
+        Ok(mut connection) => keep_silence(&mut connection, user, &silence.channels).await,
+        Err(error) => Err(error),
+    };
+    match muted {
+        Ok(muted) => {
+            if !muted.is_empty() {
+                state.dial.mute(&muted).await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(error) => {
+            tracing::error!(%error, "silent channels could not be written down");
+            Refusal::SilenceNotKept.into_response()
+        }
+    }
+}
+
+/// Writes one account's report down, and answers which of these channels are
+/// off the air for everyone now.
+///
+/// Only channels the canon knows are kept: the rest is nobody's star, and a
+/// table that takes any string is one that somebody will fill.
+async fn keep_silence(connection: &mut PgConnection, user: i32, channels: &[String]) -> sqlx::Result<HashSet<String>> {
+    sqlx::query(
+        "INSERT INTO channel_silence (user_id, channel)
+         SELECT DISTINCT $1, said.channel
+         FROM unnest($2::text[]) said (channel)
+         WHERE said.channel ~ '^UU[A-Za-z0-9_-]{22}$'
+           AND EXISTS (
+               SELECT 1 FROM artist_url u
+               WHERE u.kind = 'youtube' AND u.url LIKE '%/channel/UC%'
+                 AND substring(u.url FROM '/channel/UC([A-Za-z0-9_-]{22})') = substr(said.channel, 3)
+           )
+         ON CONFLICT (channel, user_id) DO UPDATE SET reported_on = current_date",
+    )
+    .bind(user)
+    .bind(channels)
+    .execute(&mut *connection)
+    .await?;
+    Ok(sqlx::query_scalar("SELECT channel FROM silent_channel WHERE channel = ANY($1)")
+        .bind(channels)
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .collect())
+}
+
 /// The dark stars of a day, in the day's order, the first `n` of them.
 ///
 /// A shuffle of the dark keyed on the day: every star is ranked by the day
@@ -676,7 +813,7 @@ mod tests {
                 name: format!("Star {id}"),
                 x: 0.0,
                 y: 0.0,
-                uploads: format!("UU{id:022}"),
+                channels: vec![format!("UU{id:022}")],
             },
             brightness,
             dark,
@@ -811,6 +948,38 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_channel_taken_off_the_air_takes_its_star_only_when_it_was_the_last() {
+        let mut two = star(1, 0.5, "Soul", false);
+        two.station.channels = vec!["UUone".to_string(), "UUtwo".to_string()];
+        let mut one = star(2, 0.5, "Soul", false);
+        one.station.channels = vec!["UUone".to_string()];
+        let mut tuning = Tuning::of(Vec::new());
+        tuning.stars = vec![two, one, star(3, 0.5, "Soul", false)];
+
+        let left = tuning.without(&HashSet::from(["UUone".to_string()]));
+        assert_eq!(left.stars.iter().map(|star| star.station.id).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(left.stars[0].station.channels, ["UUtwo"]);
+    }
+
+    #[tokio::test]
+    async fn a_report_of_silence_is_weighed_before_the_database() {
+        let ask = |body: String| {
+            Request::post("/api/me/silent-channels")
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap()
+        };
+        let long = serde_json::json!({ "channels": vec!["UU"; MOST_SILENT + 1] }).to_string();
+        for body in [r#"{"channels":[]}"#.to_string(), long] {
+            let response = app().oneshot(ask(body)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        // Well-formed, and from nobody: only an account's word is counted.
+        let response = app().oneshot(ask(r#"{"channels":["UUaaaaaaaaaaaaaaaaaaaaaa"]}"#.to_string())).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
     #[tokio::test]
     async fn a_signal_without_a_day_is_a_bad_request_before_the_database() {
         let response = app()
@@ -900,7 +1069,7 @@ mod tests {
                 .bind(format!("https://www.youtube.com/channel/UC{rest}"))
         };
         channel(hub, "aaaaaaaaaaaaaaaaaaaaaa").execute(&mut *tx).await.unwrap();
-        // A second link to a channel: one station, not two.
+        // A second channel: one station, not two.
         channel(hub, "bbbbbbbbbbbbbbbbbbbbbb").execute(&mut *tx).await.unwrap();
         channel(faint, "cccccccccccccccccccccc").execute(&mut *tx).await.unwrap();
         // A channel with no place on the sky cannot be flown to.
@@ -940,7 +1109,11 @@ mod tests {
         assert_eq!(ids, vec![hub, faint], "placed, with an embeddable channel, once each");
 
         let hub_star = &tuning.stars[0];
-        assert_eq!(hub_star.station.uploads, "UUaaaaaaaaaaaaaaaaaaaaaa");
+        assert_eq!(
+            hub_star.station.channels,
+            ["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"],
+            "both, in the order to try them"
+        );
         assert_eq!(hub_star.style.as_deref(), Some("Fixture Soul"), "the main style, not the sideline");
         assert!((hub_star.brightness - 1.0).abs() < 1e-6, "the brightest star is 1");
         assert!(!hub_star.dark);
@@ -955,8 +1128,72 @@ mod tests {
         );
 
         stations_play_their_roster(&mut tx, &tuning, [hub, faint, silent]).await;
+        silent_channels_leave_the_air(&mut tx, key, [hub, faint]).await;
 
         tx.rollback().await.unwrap();
+    }
+
+    /// What listeners say of the channels above: it takes three of them, each
+    /// with a confirmed address and none of them twice, and it runs out.
+    async fn silent_channels_leave_the_air(connection: &mut PgConnection, key: LayoutKey, stars: [i32; 2]) {
+        let [hub, faint] = stars;
+        let (first, second, only) = ("UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb", "UUcccccccccccccccccccccc");
+        let mut listeners = Vec::new();
+        for (name, confirmed) in [("a", true), ("b", true), ("c", true), ("unconfirmed", false)] {
+            let id: i32 = sqlx::query_scalar(
+                "INSERT INTO app_user (email, password_hash, email_confirmed_at)
+                 VALUES ($1, 'x', CASE WHEN $2 THEN now() END) RETURNING id",
+            )
+            .bind(format!("silence-{name}@example.com"))
+            .bind(confirmed)
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
+            listeners.push(id);
+        }
+        let said: Vec<String> = [first, only, "UUeeeeeeeeeeeeeeeeeeeeee", "not a channel"].map(str::to_string).to_vec();
+        let nobody = HashSet::new();
+
+        assert_eq!(keep_silence(connection, listeners[0], &said).await.unwrap(), nobody);
+        assert_eq!(
+            keep_silence(connection, listeners[0], &said).await.unwrap(),
+            nobody,
+            "one person twice is one person"
+        );
+        assert_eq!(keep_silence(connection, listeners[1], &said).await.unwrap(), nobody);
+        assert_eq!(
+            keep_silence(connection, listeners[3], &said).await.unwrap(),
+            nobody,
+            "an address nobody confirmed does not count"
+        );
+        let kept: Vec<String> = sqlx::query_scalar("SELECT DISTINCT channel FROM channel_silence ORDER BY channel")
+            .fetch_all(&mut *connection)
+            .await
+            .unwrap();
+        assert_eq!(kept, [first, only], "only channels of the canon are kept");
+
+        let muted = keep_silence(connection, listeners[2], &said).await.unwrap();
+        assert_eq!(muted, HashSet::from([first.to_string(), only.to_string()]));
+
+        let tuning = tune(&mut *connection, key, 2).await.unwrap();
+        let on_air: Vec<(i32, &[String])> = tuning.stars.iter().map(|star| (star.station.id, star.station.channels.as_slice())).collect();
+        assert_eq!(
+            on_air,
+            [(hub, [second.to_string()].as_slice())],
+            "{faint} had one channel, and is no station now"
+        );
+
+        // A month later nobody has said it since.
+        sqlx::query("UPDATE channel_silence SET reported_on = current_date - 30")
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+        assert_eq!(tune(&mut *connection, key, 2).await.unwrap().stars.len(), 2, "both are tried again");
+        assert_eq!(
+            keep_silence(connection, listeners[0], &said).await.unwrap(),
+            nobody,
+            "the month starts from one listener again"
+        );
     }
 
     /// A label and a scene holding the same three stars, on the tuning above:

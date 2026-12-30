@@ -363,7 +363,7 @@ fn station(star: i32) -> Station {
         name: format!("Star {star}"),
         x: 0.0,
         y: 0.0,
-        uploads: "UU".to_string(),
+        channels: vec!["UU".to_string()],
     }
 }
 

@@ -175,7 +175,7 @@ each, the spectrum from AcousticBrainz, the neighbours from co-listening.
     { "service": "Spotify", "url": "https://open.spotify.com/artist/6olE6TJLqED3rqDCT0FyPh" },
     { "service": "Bandcamp", "url": "https://nirvana.bandcamp.com/" }
   ],
-  "youtube_uploads": "UUzGrGrvf9g8CVVzh_LvGf-g",
+  "channels": ["UUzGrGrvf9g8CVVzh_LvGf-g"],
   "radio": { "name": "Rock", "kind": "genre" }
 }
 ```
@@ -366,8 +366,8 @@ play them, fifty at most.
   "name": "Soul",
   "kind": "style",
   "stations": [
-    { "id": 46, "mbid": "6a1f2f9e-1c1b-4d2e-9d57-1a2b3c4d5e6f", "name": "Dusty Springfield", "x": 1.07, "y": 3.66, "uploads": "UUBVqdwqJHO5fSQskJb8BljA" },
-    { "id": 132, "mbid": "7b2a3f0e-2d2c-4e3f-8e68-2b3c4d5e6f70", "name": "The Temptations", "x": -2.43, "y": 15.49, "uploads": "UUee8VNCWfOCYccbFhDM8B_A" }
+    { "id": 46, "mbid": "6a1f2f9e-1c1b-4d2e-9d57-1a2b3c4d5e6f", "name": "Dusty Springfield", "x": 1.07, "y": 3.66, "channels": ["UUBVqdwqJHO5fSQskJb8BljA"] },
+    { "id": 132, "mbid": "7b2a3f0e-2d2c-4e3f-8e68-2b3c4d5e6f70", "name": "The Temptations", "x": -2.43, "y": 15.49, "channels": ["UUee8VNCWfOCYccbFhDM8B_A"] }
   ]
 }
 ```
@@ -400,7 +400,7 @@ them, fifty at most. The same answer as a nebula's, with `kind` saying `label` o
   "name": "Motown",
   "kind": "label",
   "stations": [
-    { "id": 29, "mbid": "1ee18fb3-18a6-4c7f-8ba0-bc41cdd0462e", "name": "Stevie Wonder", "x": -5.64, "y": 11.19, "uploads": "UUGD7CfG3JgZF52QpIRivV1Q" }
+    { "id": 29, "mbid": "1ee18fb3-18a6-4c7f-8ba0-bc41cdd0462e", "name": "Stevie Wonder", "x": -5.64, "y": 11.19, "channels": ["UUGD7CfG3JgZF52QpIRivV1Q"] }
   ]
 }
 ```
@@ -420,7 +420,7 @@ same day, with the next seven behind it.
 {
   "day": "2026-09-25",
   "stars": [
-    { "id": 148926, "name": "The Wolf Banes", "x": 275.36, "y": -164.58, "uploads": "UU…" }
+    { "id": 148926, "name": "The Wolf Banes", "x": 275.36, "y": -164.58, "channels": ["UU…"] }
   ]
 }
 ```
@@ -509,17 +509,18 @@ read off `genres` by the client, which is cut to eight: the star's main style
 when that radio has at least eight stars to play, else its main genre, `null`
 when neither has a channel.
 
-**`youtube_uploads` is a playlist id, not a channel URL.** Every channel has an
+**`channels` are playlist ids, not channel URLs.** Every channel has an
 implicit "uploads" playlist whose id is the channel id with `UC` swapped for
 `UU`, and that playlist embeds in the standard player — so the card can play an
 artist's own channel without the YouTube Data API. Only the `/channel/UC…` link
 form carries the id; `/user/…` and `/@handle` name a channel without giving it,
 and resolving those needs the very API this avoids. Measured: **10,155 of
 15,944 channels** are the embeddable form, and 49,090 of 100,000 placed artists
-in the slice have somewhere to listen at all. The channel is the first of an
-artist's YouTube links, in address order, that carries an id — so a handle filed
-before the channel does not hide it — and the radio uses the same rule, so a
-star the radio plays is one its card can play.
+in the slice have somewhere to listen at all. They are all of an artist's YouTube
+links that carry an id, in address order, without the ones
+[listeners found silent](#post-apimesilent-channels), and the list is empty when
+there is nothing to play. The radio uses the same rule, so a star the radio plays
+is one its card can play.
 
 Measured on the full canon: of the **206,636 artists with a place in the sky**,
 **77,616 (38%) carry Wikidata facts** and **55,738 (27%) carry prose**. The
@@ -549,7 +550,7 @@ Needs a session. The [expedition](/lyrid/concepts/the-expedition/): the home por
   "home": {
     "mbid": "afdb7919-059d-43c1-b668-ba1d265e7e42",
     "id": 962, "name": "Marvin Gaye", "x": -5.5, "y": 7.09,
-    "uploads": "UU…"
+    "channels": ["UU…"]
   },
   "today": "2026-12-07",
   "contracts": [
@@ -695,10 +696,16 @@ Needs a session. Sends a probe to the star nearest to a place, `{"x": -300, "y":
 Needs a session. [The radio from the dark](/lyrid/concepts/far-instruments/#the-radio-from-the-dark): a random playable star of a sector this person has no thread into, and up to four behind it for when its channel will not play. A different answer every time, and nothing of it is kept. The stars are shaped as in a radio, and the list is empty when nothing unheard is left to play.
 
 ```json
-{ "stars": [{ "id": 5512, "mbid": "…", "name": "…", "x": -516.2, "y": 610.4, "uploads": "UU…" }] }
+{ "stars": [{ "id": 5512, "mbid": "…", "name": "…", "x": -516.2, "y": 610.4, "channels": ["UU…"] }] }
 ```
 
 Refused with `409`: `no_ship`, and `no_antenna` when the ship does not carry one.
+
+## `POST /api/me/silent-channels`
+
+Needs a session. The channels a player asked for and heard nothing from, once another had played after them: `{"channels": ["UU…"]}`, 1 to 64 of them, each by the uploads playlist the player was given. More or none answers `400` (`channels_malformed`). A channel the canon does not hold is left out without a word. Answers `204`, and sending the same again only moves its day.
+
+A channel is off the air - out of every radio, both signals and `channels` on the card - when three accounts with a confirmed address have reported it in the last thirty days. See [Listening to the sky](/lyrid/concepts/listening-to-the-sky/#when-a-channel-will-not-play).
 
 ## `PUT /api/me/openings/{mbid}`
 

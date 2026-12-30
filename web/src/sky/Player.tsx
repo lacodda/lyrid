@@ -6,7 +6,7 @@ import type { Nebula, RadioSource, Station } from '@/api'
 import type { Dossier } from './location'
 import { Button } from '@/components/ui/button'
 import { panelVariants, SectionLabel } from '@/components/ui/panel'
-import { faint, heardClock, longForm, patience, uploadIndex, type HeardClock, type Listening } from './listening'
+import { channelOf, faint, heardClock, listsOf, patience, unanswered, uploadIndex, type HeardClock, type Listening } from './listening'
 import { FULL, gainOf, type Bearing, type Signal } from './signal'
 import { STATE, createPlayer, loadYouTube, type YouTubePlayer } from './youtube'
 
@@ -38,10 +38,13 @@ interface Props {
   onStep: (by: 1 | -1) => void
   /** The song a radio was playing has ended. */
   onEnded: () => void
-  /** What was meant to play cannot be played here. */
-  onBroken: () => void
-  /** Something is actually playing. */
-  onPlaying: () => void
+  /** What was meant to play cannot be played here; `silent` are its channels that answered nothing. */
+  onBroken: (silent: string[]) => void
+  /**
+   * Something is actually playing: from which channel, where that is known, and
+   * which others of the same star answered nothing before it.
+   */
+  onPlaying: (channel: string | null, silent: string[]) => void
   /** A star has really sounded for long enough to count as heard. */
   onHeard: (station: Station) => void
   /** Flies to the star that is playing and opens it. */
@@ -313,9 +316,9 @@ const LOADING_MS = 30_000
  * A radio plays one upload per star: the channel's uploads are cued, one of
  * the latest few is chosen, and when it ends the radio moves on. A channel or
  * a signal plays the uploads through, as the card's player always did. Either
- * way the uploads are asked for without their Shorts first, and whole when
- * that list does not answer: the one second request a player that has loaded
- * nothing yet does take.
+ * way a star's lists are asked for in turn until one answers -- each channel's
+ * uploads without their Shorts, then whole (see `listsOf`) -- which a player
+ * that has loaded nothing yet does take.
  *
  * A signal from the dark starts faint and grows as the listener comes nearer:
  * the player's own volume, turned down to a share of what the listener had it
@@ -372,21 +375,31 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
     // video has been asked for, and its end is the radio's cue to move on.
     let phase: 'cueing' | 'playing' = single ? 'cueing' : 'playing'
     let watchdog: number | undefined
-    let wait = patience(0)
-    const ask = (player: YouTubePlayer, list: string) => {
+    const lists = listsOf(station.channels)
+    let waits = patience(0, lists.length)
+    // How many of the lists have been asked for, and how many of those were
+    // waited out; and the channels anything at all came from.
+    let asked = 0
+    let waited = 0
+    const answered = new Set<string>()
+    let sounding: string | null = null
+    const silent = () => unanswered(station.channels, waited, answered)
+    // Any word from the player lifts the watch; silence past the last list is
+    // a star that will not play here -- a radio moves on, a channel says so.
+    const askNext = (player: YouTubePlayer) => {
+      window.clearTimeout(watchdog)
+      const list = lists[asked]
+      if (list === undefined) {
+        handlers.current.onBroken(silent())
+        return
+      }
+      watchdog = window.setTimeout(() => {
+        waited = asked
+        askNext(player)
+      }, waits[asked])
+      asked += 1
       if (single) player.cuePlaylist({ list, listType: 'playlist' })
       else player.loadPlaylist({ list, listType: 'playlist', index: 0 })
-    }
-    // The full list, once and only while the one without Shorts is what was
-    // asked for: `false` when there is nothing further to fall back on.
-    let whole = false
-    const askWhole = (player: YouTubePlayer): boolean => {
-      if (whole) return false
-      whole = true
-      window.clearTimeout(watchdog)
-      watchdog = window.setTimeout(() => handlers.current.onBroken(), wait.all)
-      ask(player, station.uploads)
-      return true
     }
     const heard = heardClock(() => handlers.current.onHeard(station))
     now.clock = heard
@@ -394,7 +407,7 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
     loadYouTube().then(
       api => {
         if (cancelled) return
-        const asked = performance.now()
+        const began = performance.now()
         watchdog = window.setTimeout(() => setFailed(true), LOADING_MS)
         made = createPlayer(api, mount, {
           onReady: event => {
@@ -405,15 +418,19 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
               now.own ??= event.target.getVolume()
               event.target.setVolume(Math.round(now.own * now.gain))
             }
-            // Any word from the player lifts the watch; silence past both
-            // lists is a channel that will not play here -- a radio moves on,
-            // a channel says so.
-            wait = patience(performance.now() - asked)
-            watchdog = window.setTimeout(() => askWhole(event.target), wait.long)
-            ask(event.target, longForm(station.uploads))
+            waits = patience(performance.now() - began, lists.length)
+            askNext(event.target)
           },
           onStateChange: event => {
             window.clearTimeout(watchdog)
+            if (sounding === null) {
+              // Whichever list came, which need not be the last one asked for.
+              const list = event.target.getPlaylistId?.()
+              if (list) {
+                sounding = channelOf(list)
+                answered.add(sounding)
+              }
+            }
             now.playing = event.data === STATE.playing
             if (now.playing && now.counts) heard.playing()
             else heard.paused()
@@ -423,13 +440,15 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
               if (!video) {
                 // A channel of nothing but Shorts has an empty list of
                 // the rest, and still has something to play.
-                if (!askWhole(event.target)) handlers.current.onBroken()
+                sounding = null
+                askNext(event.target)
                 return
               }
               phase = 'playing'
               event.target.loadVideoById(video)
             } else if (event.data === STATE.playing) {
-              handlers.current.onPlaying()
+              // Not knowing which channel this is, no other is called silent.
+              handlers.current.onPlaying(sounding, sounding === null ? [] : silent())
             } else if (event.data === STATE.ended && phase === 'playing' && single) {
               handlers.current.onEnded()
             }
@@ -439,7 +458,7 @@ function Screen({ listening, signal, onEnded, onBroken, onPlaying, onHeard }: Pr
           // a listener -- this one will not play here.
           onError: () => {
             window.clearTimeout(watchdog)
-            handlers.current.onBroken()
+            handlers.current.onBroken(sounding === null ? [] : silent())
           },
         })
       },

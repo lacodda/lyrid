@@ -197,7 +197,7 @@
     "lede": "The sky is public and works without an account. An account remembers what is listed below across your machines, and this page is the whole list — not a summary of one.",
     "noAccount": {
       "heading": "If you have no account",
-      "body": "Nothing about you is stored on the server. Your marker's shape and colour live in your own browser, and so do the stars you listened to, by their MusicBrainz ids, until you sign in and they move into your account. The view you are looking at lives in the address bar. None of it reaches us."
+      "body": "Nothing about you is stored on the server. Your marker's shape and colour live in your own browser, and so do the stars you listened to, by their MusicBrainz ids, until you sign in and they move into your account; and the channels that would not play, so they are passed over for a month. The view you are looking at lives in the address bar. None of it reaches us."
     },
     "withAccount": {
       "heading": "If you do",
@@ -213,6 +213,8 @@
       "lastfmBody": "When each was, and the artist if lyrid can place them; the track's name only to tell one scrobble from another, folded into an id and not kept. The file itself is read and dropped. You can forget everything a file brought at any time.",
       "opened": "The stars you opened here, in the exploration mode.",
       "openedBody": "Which stars (their MusicBrainz ids), when, and whether you played them or followed a link out. The star your expedition set out from and its contracts. Your ship’s log: where each flight set off from and came out, how it came out, the fuel it burnt and when. Where you pointed the telescope, what each look cost and when; where you sent each probe, when, and the stars it set out to read. What you bought with light and research, the price and when; the balances themselves are not kept, they are counted. Nothing for the creative mode, which has no progress to keep.",
+      "silent": "The channels that would not play for you.",
+      "silentBody": "Which channel and on what day, for a month: when three people have found the same one silent, nobody is offered it. Nothing else about that moment is kept.",
       "born": "If you give it: the year you were born.",
       "bornBody": "Only the year. It becomes the six years you were fifteen to twenty, and the sky is asked about those years, not about you.",
       "letter": "If you ask for the weekly letter: that you asked, and in which language.",
@@ -858,6 +860,8 @@
     "canon_unsearchable": "the canon could not be searched",
     "ids_malformed": "a list of stars is 1 to {{max}} numbers separated by commas",
     "same_star": "a star compared with itself has nothing to show",
+    "channels_malformed": "a report names 1 to {{max}} channels",
+    "silence_not_kept": "which channels were silent could not be written down",
     "day_malformed": "a day is a date written YYYY-MM-DD",
     "youth_unknown": "that youth is not one the canon can answer for",
     "youth_unreadable": "the stars of that youth could not be read",

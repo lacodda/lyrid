@@ -12,6 +12,8 @@
 //! module keeps them together all the way to the wire, so a client cannot
 //! receive the words without the credit they require.
 
+use std::collections::HashSet;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -81,10 +83,11 @@ struct Artist {
     /// about. From the canon's own URL relationships, so no request leaves
     /// this server to build the card.
     listen: Vec<Link>,
-    /// The playlist id that embeds this artist's `YouTube` channel, when the
-    /// canon knows a channel in an embeddable form. This is the one address
-    /// on the card a page can play rather than link to.
-    youtube_uploads: Option<String>,
+    /// The playlist ids that embed this artist's `YouTube` channels, in the
+    /// order to try them. Empty when the canon knows none in an embeddable
+    /// form, or listeners found every one of them silent. These are the
+    /// addresses on the card a page can play rather than link to.
+    channels: Vec<String>,
     /// The nebula whose radio this star belongs to, when that radio has
     /// anything to play. Decided here rather than read off `genres` by the
     /// client: that list is cut to eight, and "main" has one definition.
@@ -276,7 +279,7 @@ async fn load_artist(pool: &PgPool, dial: &Dial, id: i32) -> sqlx::Result<Option
     let spectrum = spectrum::of(pool, id).await?;
     let similar = alongside(pool, id).await?;
 
-    let (listen, youtube_uploads) = listen(pool, id).await?;
+    let (listen, channels) = listen(pool, id).await?;
     let radio = radio_of(pool, dial, id).await;
 
     let origin = origin(pool, id).await?;
@@ -313,7 +316,7 @@ async fn load_artist(pool: &PgPool, dial: &Dial, id: i32) -> sqlx::Result<Option
         prose,
         releases,
         listen,
-        youtube_uploads,
+        channels,
         radio,
     }))
 }
@@ -462,13 +465,13 @@ async fn releases(pool: &PgPool, id: i32) -> sqlx::Result<Vec<Release>> {
     .collect())
 }
 
-/// The uploads playlist a star's card plays, if it has a channel that embeds:
+/// The uploads playlists a star's card plays, if it has channels that embed:
 /// what the player needs to land on a star nobody has opened a card for yet.
-pub(crate) async fn uploads_of(pool: &PgPool, id: i32) -> sqlx::Result<Option<String>> {
+pub(crate) async fn playable_channels(pool: &PgPool, id: i32) -> sqlx::Result<Vec<String>> {
     Ok(listen(pool, id).await?.1)
 }
 
-/// Where the artist can be heard, newest-known service first, and the channel
+/// Where the artist can be heard, newest-known service first, and the channels
 /// the card can play.
 ///
 /// Read from the canon's own URL relationships: nothing here calls out to a
@@ -477,7 +480,7 @@ pub(crate) async fn uploads_of(pool: &PgPool, id: i32) -> sqlx::Result<Option<St
 /// because `MusicBrainz` links an artist to a service and not a recording to
 /// one. Measured on the slice: of 100,000 placed stars, 49,090 have somewhere
 /// to go and 14,198 have a `YouTube` channel.
-async fn listen(pool: &PgPool, id: i32) -> sqlx::Result<(Vec<Link>, Option<String>)> {
+async fn listen(pool: &PgPool, id: i32) -> sqlx::Result<(Vec<Link>, Vec<String>)> {
     let rows = sqlx::query_as::<_, (String, String)>(
         "SELECT kind, url
          FROM artist_url
@@ -494,7 +497,15 @@ async fn listen(pool: &PgPool, id: i32) -> sqlx::Result<(Vec<Link>, Option<Strin
     // first `YouTube` link is a handle and whose second is the channel itself
     // would otherwise keep the handle and lose the player. 103 stars of the
     // slice were silent that way while the radio could play them.
-    let uploads = channel_of(rows.iter().filter(|(kind, _)| kind == "youtube").map(|(_, url)| url.as_str()));
+    let youtube = || rows.iter().filter(|(kind, _)| kind == "youtube").map(|(_, url)| url.as_str());
+    let mut channels = channels_of(youtube(), &HashSet::new());
+    if !channels.is_empty() {
+        let silent: Vec<String> = sqlx::query_scalar("SELECT channel FROM silent_channel WHERE channel = ANY($1)")
+            .bind(&channels)
+            .fetch_all(pool)
+            .await?;
+        channels.retain(|channel| !silent.contains(channel));
+    }
 
     let mut links: Vec<Link> = Vec::new();
     for (kind, url) in rows {
@@ -517,7 +528,7 @@ async fn listen(pool: &PgPool, id: i32) -> sqlx::Result<(Vec<Link>, Option<Strin
     // fewer, but the tail reaches 53 - a wall of regional shops nobody scrolls.
     // The ranking above means what survives the cut is the part worth showing.
     links.truncate(8);
-    Ok((links, uploads))
+    Ok((links, channels))
 }
 
 /// Names the service behind a URL.
@@ -585,13 +596,21 @@ pub(crate) fn uploads_playlist(url: &str) -> Option<String> {
     well_formed.then(|| format!("UU{rest}"))
 }
 
-/// The channel a star plays: the first of its `YouTube` links, in address
-/// order, that names a channel by id.
+/// The channels a star plays, by their uploads: those of its `YouTube` links
+/// that name a channel by id, in address order, each once, without the ones
+/// known to be `silent`.
 ///
 /// One rule for the card and the radio, so a star the radio plays is a star
-/// whose card can play it too.
-pub(crate) fn channel_of<'a>(urls: impl IntoIterator<Item = &'a str>) -> Option<String> {
-    urls.into_iter().find_map(uploads_playlist)
+/// whose card can play it too. All of them rather than the first: of the stars
+/// with two, about one in four has a dead channel filed before a live one.
+pub(crate) fn channels_of<'a>(urls: impl IntoIterator<Item = &'a str>, silent: &HashSet<String>) -> Vec<String> {
+    let mut channels: Vec<String> = Vec::new();
+    for channel in urls.into_iter().filter_map(uploads_playlist) {
+        if !channels.contains(&channel) && !silent.contains(&channel) {
+            channels.push(channel);
+        }
+    }
+    channels
 }
 
 /// The label a domain is registered under: `music.amazon.co.uk` -> `amazon`.
@@ -1122,8 +1141,23 @@ mod tests {
             "https://www.youtube.com/@someartist",
             "https://www.youtube.com/channel/UCabcdefghijklmnopqrstuv",
         ];
-        assert_eq!(channel_of(links), Some("UUabcdefghijklmnopqrstuv".to_string()));
-        assert_eq!(channel_of(["https://www.youtube.com/@someartist"]), None);
+        let nothing = HashSet::new();
+        assert_eq!(channels_of(links, &nothing), ["UUabcdefghijklmnopqrstuv"]);
+        assert!(channels_of(["https://www.youtube.com/@someartist"], &nothing).is_empty());
+    }
+
+    #[test]
+    fn a_star_plays_every_channel_but_the_silent_once_each() {
+        let links = [
+            "https://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa",
+            "https://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb",
+            // The same channel filed twice, once with its page of videos.
+            "https://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb/videos",
+        ];
+        let known = |silent: &[&str]| channels_of(links, &silent.iter().map(ToString::to_string).collect());
+        assert_eq!(known(&[]), ["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"]);
+        assert_eq!(known(&["UUaaaaaaaaaaaaaaaaaaaaaa"]), ["UUbbbbbbbbbbbbbbbbbbbbbb"]);
+        assert!(known(&["UUaaaaaaaaaaaaaaaaaaaaaa", "UUbbbbbbbbbbbbbbbbbbbbbb"]).is_empty());
     }
 
     #[test]

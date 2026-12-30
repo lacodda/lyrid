@@ -18,7 +18,8 @@ a track — see
 
 A card with a channel offers to play it. The channel plays through its uploads,
 newest first, as long as you leave it on - without its Shorts, where YouTube can
-list the rest apart from them, and so does every radio.
+list the rest apart from them, and so does every radio. A star with several
+channels plays the first of them that answers.
 
 ## The radio of a nebula
 
@@ -87,18 +88,25 @@ says how it is found.
 ## When a channel will not play
 
 Nearly half of the channels in the canon do not play in an embedded player,
-and they say nothing — no error, just a black box. The player gives a channel four
+and they say nothing — no error, just a black box. The player gives a star four
 seconds, counted from when the player itself has loaded, and longer where that
-was slow:
+was slow. Within them it tries the star's other channels too, where it has any.
+If none of them answers:
 
-- a **radio** skips it and goes on to the next star, and does not try it again
-  while the page is open;
+- a **radio** goes on to the next star;
 - the **signal** moves to the next star of the day's list — the same list for
   everyone, so it stays one signal;
 - the **radio from the dark** picks up another star, unless this one has sounded
   already or you have reached it: then it stays, and says so;
 - a **card's channel** says it does not play outside YouTube; the link to it is
   on the card.
+
+**A channel found silent is passed over for a month.** Your browser remembers it,
+once something else has played after it: silence before that may as well be your
+connection. With an account the page also tells the server, and when three people
+have found the same channel silent it is offered to nobody. The reports run out
+after a month, so a channel that starts to play comes back by itself - see
+[ADR 0038](https://github.com/lacodda/lyrid/blob/main/docs/adr/0038-channels-that-stay-silent.md).
 
 If twelve stars in a row stay silent, the radio stops and says it has lost
 YouTube, rather than skipping through its whole queue. A radio with fewer stars

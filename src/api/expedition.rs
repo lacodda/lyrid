@@ -37,8 +37,8 @@ struct Expedition {
 struct Home {
     #[serde(flatten)]
     star: Port,
-    /// The uploads playlist of its channel, when it has one that embeds.
-    uploads: Option<String>,
+    /// The uploads playlists of its channels: empty when none of them embeds.
+    channels: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -107,11 +107,11 @@ async fn read(state: &AppState, user: i32) -> sqlx::Result<Expedition> {
     let contracts = expedition::contracts(&mut conn, user).await?;
     let home = match home {
         Some(star) => {
-            let uploads = match star.id {
-                Some(id) => crate::api::artists::uploads_of(&state.pool, id).await?,
-                None => None,
+            let channels = match star.id {
+                Some(id) => crate::api::artists::playable_channels(&state.pool, id).await?,
+                None => Vec::new(),
             };
-            Some(Home { star, uploads })
+            Some(Home { star, channels })
         }
         None => None,
     };

@@ -138,6 +138,9 @@ refusals! {
     /// Carries `max`, the longest list of stars taken at once.
     IdsMalformed = "ids_malformed", BAD_REQUEST, format!("ids must be 1 to {} numbers separated by commas", crate::api::artists::MAX_STARS);
     SameStar = "same_star", BAD_REQUEST, "a star compared with itself has nothing to show";
+    /// Carries `max`, the most channels one report names.
+    ChannelsMalformed = "channels_malformed", BAD_REQUEST, format!("a report names 1 to {} channels", crate::api::listening::MOST_SILENT);
+    SilenceNotKept = "silence_not_kept", INTERNAL_SERVER_ERROR, "which channels were silent could not be written down";
     DayMalformed = "day_malformed", BAD_REQUEST, "day must be a date written YYYY-MM-DD";
     YouthUnknown = "youth_unknown", BAD_REQUEST, "that youth is not one the canon can answer for";
     YouthUnreadable = "youth_unreadable", INTERNAL_SERVER_ERROR, "the stars of that youth could not be read";
@@ -228,6 +231,9 @@ impl Refusal {
             }
             Self::IdsMalformed => {
                 values.insert("max".to_string(), Value::from(crate::api::artists::MAX_STARS));
+            }
+            Self::ChannelsMalformed => {
+                values.insert("max".to_string(), Value::from(crate::api::listening::MOST_SILENT));
             }
             _ => {}
         }
