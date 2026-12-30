@@ -51,7 +51,11 @@ confidence-threshold = 0.93
 # defect; `deny` below is where a crate refused outright would go.
 multiple-versions = "allow"
 wildcards = "deny"
-deny = []
+deny = [
+    # sqlx, lettre and ureq do their TLS with aws-lc-rs. A second provider
+    # beside it leaves rustls none by default, and the first connection panics.
+    { crate = "ring", reason = "aws-lc-rs is the one crypto provider here" },
+]
 
 [sources]
 unknown-registry = "deny"
