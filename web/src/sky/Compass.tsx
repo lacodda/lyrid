@@ -78,7 +78,7 @@ export function Compass({ overview, view, visible, region, sounding, uncharted =
   }
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-fit flex-col gap-1.5 p-2', className)} aria-labelledby="compass-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-fit flex-col gap-1.5 p-2', className)} aria-labelledby="compass-heading">
       <h2 id="compass-heading" className="sr-only">
         {t('compass.heading')}
       </h2>

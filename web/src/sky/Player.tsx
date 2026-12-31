@@ -64,7 +64,7 @@ export function Player(props: Props) {
   // The width of the column it heads on a phone: across the window under the
   // search box when it is upright (ADR 0031), down the left under the mark
   // when it is on its side (ADR 0033). The sheets stop short of it either way.
-  const panel = cn(panelVariants(), 'glass flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-2 p-3 compact:w-full compact:p-2', className)
+  const panel = cn(panelVariants({ variant: 'glass' }), 'flex w-[min(22rem,calc(100vw-3rem))] flex-col gap-2 p-3 compact:w-full compact:p-2', className)
 
   if (!listening) {
     return (

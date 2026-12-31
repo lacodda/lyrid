@@ -66,7 +66,7 @@ export function Instruments({ value, onChange, locked, onUnlock, className }: Pr
   const travelling = value.until !== null
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-64 flex-col gap-2 p-3', className)} aria-labelledby="instruments-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 flex-col gap-2 p-3', className)} aria-labelledby="instruments-heading">
       <SectionLabel id="instruments-heading" className="text-dim">
         {t('instruments.heading')}
       </SectionLabel>

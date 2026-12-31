@@ -114,7 +114,7 @@ export function StarCard({ artistId, className, onClose, onOpen, onAddToRoute, p
     <aside
       className={cn(
         'relative flex flex-col gap-2 overflow-y-auto p-4',
-        sheet ? 'min-h-0 w-full overscroll-contain pt-2' : [panelVariants(), 'glass w-[min(22rem,calc(100vw-3rem))]'],
+        sheet ? 'min-h-0 w-full overscroll-contain pt-2' : [panelVariants({ variant: 'glass' }), 'w-[min(22rem,calc(100vw-3rem))]'],
         className
       )}
     >

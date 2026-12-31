@@ -79,6 +79,13 @@ A wish is filed with dowel for the second one: a surface that floats over
 content is not unique to this product, and a third copy of it in the line would
 be a token the line should own.
 
+*Since v0.33 it is: dowel 1.6 carries the `--glass` token, the `glass` utility
+and a `glass` Panel, with the words on it promised over any content. What stays
+here is one number, `--glass-cover`, because the content under it is known to be
+dark. The move also showed that the panels had been opaque for some time: the
+hand-made utility and the panel's own background were one property, and the
+panel's won.*
+
 **Dark is pinned with `class="dark"` on `<html>`.**
 
 **The interface speaks English and Russian from this version, i18next through

@@ -68,7 +68,7 @@ export function ShipPanel({ ship, busy, note, onToShip, onNextRoute, onJump, lig
   const where = ship.star.name ? t('ship.at', { name: ship.star.name }) : t('ship.atUnknown')
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-64 shrink-0 flex-col gap-1.5 p-2', className)} aria-labelledby="ship-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 shrink-0 flex-col gap-1.5 p-2', className)} aria-labelledby="ship-heading">
       <div className="flex items-baseline justify-between gap-2">
         <SectionLabel id="ship-heading" className="text-dim">
           {t('ship.heading')}

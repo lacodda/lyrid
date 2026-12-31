@@ -42,9 +42,9 @@ Everything that is not the canvas is built from [dowel](https://lacodda.github.i
 the line's design system: its tokens are the vocabulary and its primitives are
 copied into `web/src/components/ui`. No colour is written down in a screen, so
 a screen is correct in whatever accent and theme the product turns out to have.
-Two tokens are lyrid's own — the `--void` behind the stars, and the `--glass`
-that floating chrome is made of, because an opaque panel over a map hides the
-map. Dark is pinned rather than followed: the product is a night sky, and a
+One token is lyrid's own, the `--void` behind the stars. Floating chrome is
+made of dowel's glass, because an opaque panel over a map hides the map, and
+lyrid only sets how much of the sky it lets through. Dark is pinned rather than followed: the product is a night sky, and a
 light theme over it would be white panels in space. See
 [ADR 0013](https://github.com/lacodda/lyrid/blob/main/docs/adr/0013-interface-on-dowel.md).
 

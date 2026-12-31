@@ -31,11 +31,12 @@
  * of empty space behind stars, and it is darker and bluer than any chrome
  * would want to be. The two are different things that happen to both be dark.
  *
- * `--glass` is the surface every floating piece of chrome is made of. Dowel's
- * `--raise` is opaque because a panel in a document sits on a page; here a
- * panel sits on the map, and hiding the map behind it would hide the product.
- * Mixed from `--raise` rather than written as its own hex, so it still follows
- * the accent's tint like the rest of the chrome does.
+ * `--glass-cover` is how much of dowel's glass is the surface and how much the
+ * map behind it. Dowel's own 93% is worked out for a panel over anything, white
+ * included; over a sky that is dark by construction the ink stays readable on
+ * less, and hiding the map behind the chrome would hide the product. A reader
+ * who asks for more contrast or less transparency gets the glass opaque
+ * whatever is written here.
  *
  * `--light` is the colour of the currency, and only of the currency: the
  * reference design gives azure to everything that can be pressed and gold to
@@ -45,13 +46,12 @@
  */
 :root.dark {
   --void: #05060e;
-  --glass: color-mix(in srgb, var(--raise) 72%, transparent);
+  --glass-cover: 72%;
   --light: #f2c35b;
 }
 
 @theme inline {
   --color-void: var(--void);
-  --color-glass: var(--glass);
   --color-light: var(--light);
 }
 
@@ -95,18 +95,6 @@
  */
 :root {
   --side: min(22rem, calc(50vw - 1.5rem));
-}
-
-/*
- * Chrome that floats: one utility, so the three pieces that do it cannot
- * drift apart. The blur is what makes stars behind a panel read as depth
- * rather than as noise through a hole.
- */
-@utility glass {
-  background: var(--glass);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
 }
 
 @layer base {

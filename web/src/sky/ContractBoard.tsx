@@ -46,7 +46,7 @@ export function ContractBoard({ contracts, echoesOf, onGo, onDossier, onClose, c
   if (!open) return null
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-56 shrink-0 flex-col gap-1.5 p-2', className)} aria-labelledby="contracts-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-56 shrink-0 flex-col gap-1.5 p-2', className)} aria-labelledby="contracts-heading">
       <SectionLabel id="contracts-heading" className="text-dim">
         {t('contracts.heading')}
       </SectionLabel>

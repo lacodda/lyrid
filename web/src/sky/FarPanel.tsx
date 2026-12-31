@@ -59,7 +59,7 @@ export function FarPanel({ telescope, probes, at, light, busy, note, onLook, onP
   const spoken = probes?.probes.slice(0, SPOKEN_OF) ?? []
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-64 flex-col gap-1.5 p-2', className)} aria-labelledby="far-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 flex-col gap-1.5 p-2', className)} aria-labelledby="far-heading">
       <div className="flex items-center justify-between gap-2">
         <SectionLabel id="far-heading" className="text-dim">
           {t('far.heading')}

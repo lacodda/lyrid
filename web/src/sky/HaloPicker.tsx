@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { cn } from 'dowel-ui'
 
 import { Button } from '@/components/ui/button'
-import { SectionLabel } from '@/components/ui/panel'
+import { panelVariants, SectionLabel } from '@/components/ui/panel'
 import { HALO_SHAPES, type HaloShape } from './renderer'
 
 /**
@@ -40,7 +40,7 @@ export function HaloPicker({ shape, colour, onShape, onColour }: Props) {
   return (
     // Dashed on purpose: this is scratch, and the border says so. A solid
     // panel would be a claim that the arrangement has been decided.
-    <div className="glass flex flex-col gap-1 border-dashed p-2">
+    <div className={cn(panelVariants({ variant: 'glass' }), 'flex flex-col gap-1 border-dashed p-2')}>
       <SectionLabel>{t('halo.label')}</SectionLabel>
 
       <div className="flex flex-wrap gap-1">

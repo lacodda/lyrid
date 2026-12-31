@@ -46,7 +46,7 @@ export function Embed({ artistId }: { artistId: number }) {
           page: navigating the frame would leave a dead rectangle where the
           widget was, and the reader with no way back. */}
       <a
-        className="glass flex w-full flex-col gap-0.5 px-4 py-3.5 text-text no-underline hover:border-accent"
+        className="glass flex w-full rounded-lg border border-line flex-col gap-0.5 px-4 py-3.5 text-text no-underline hover:border-accent"
         href={`/star/${String(artistId)}`}
         target="_blank"
         rel="noopener noreferrer"

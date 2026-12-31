@@ -28,7 +28,7 @@ export function GatheringPanel({ name, size, onBack, onClear, className }: Props
   const { t } = useTranslation()
   const { resolved } = useLanguage()
   return (
-    <section className={cn(panelVariants(), 'glass flex w-64 flex-col gap-1.5 p-2', className)} aria-label={t('gathering.label', { name })}>
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 flex-col gap-1.5 p-2', className)} aria-label={t('gathering.label', { name })}>
       <div className="flex items-start justify-between gap-2">
         <p className="m-0 flex min-w-0 items-center gap-1.5 text-xs text-text">
           <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full border-2 border-[#e0a040]" />

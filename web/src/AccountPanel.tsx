@@ -204,7 +204,7 @@ function AccountForm({ onSignedIn, onClose, onCharter }: { onSignedIn: (me: Me) 
     // The panel's own classes on the `<form>` rather than a Panel wrapping it:
     // a form is the element here, and a div between it and its fields would be
     // a box that exists only to be styled.
-    <form onSubmit={submit} className={cn(panelVariants(), 'glass flex w-64 flex-col gap-2.5 p-3')}>
+    <form onSubmit={submit} className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 flex-col gap-2.5 p-3')}>
       <div className="flex items-center gap-1">
         {/* Two buttons rather than a tab list: these are not two views of one
             thing, they are two different requests to the server, and a reader

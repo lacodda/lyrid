@@ -48,7 +48,7 @@ export function RoutePanel({ stops, at, onGo, onRemove, onClear, className }: Pr
   }
 
   return (
-    <section className={cn(panelVariants(), 'glass flex w-64 flex-col gap-1.5 p-2', className)} aria-labelledby="route-heading">
+    <section className={cn(panelVariants({ variant: 'glass' }), 'flex w-64 flex-col gap-1.5 p-2', className)} aria-labelledby="route-heading">
       <div className="flex items-center justify-between gap-2">
         <SectionLabel id="route-heading" className="text-dim">
           {t('route.heading', { count: stops.length })}

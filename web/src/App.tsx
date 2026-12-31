@@ -1401,7 +1401,7 @@ export function App() {
   const prompts = (layout === 'wide' || !raised) && (
     <>
       {fog && skyLoaded && personal.opened.length === 0 && (
-        <div className={cn(panelVariants(), 'glass flex w-56 shrink-0 flex-col gap-2 p-2')}>
+        <div className={cn(panelVariants({ variant: 'glass' }), 'flex w-56 shrink-0 flex-col gap-2 p-2')}>
           <p className="m-0 text-xs leading-relaxed text-text">{t('fog.hint')}</p>
           {asksForHome(me) && (
             <Button size="sm" variant="primary" className="self-start" onClick={() => setExpeditionLater(false)}>

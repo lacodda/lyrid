@@ -88,7 +88,7 @@ export function Search({ onPick, onDossier }: Props) {
       />
 
       {any && (
-        <div className={cn(panelVariants(), 'glass mt-1.5 max-h-[60vh] overflow-y-auto p-1')}>
+        <div className={cn(panelVariants({ variant: 'glass' }), 'mt-1.5 max-h-[60vh] overflow-y-auto p-1')}>
           {order(term, found).map((kind, index) => {
             if (kind === 'stars') {
               return (
