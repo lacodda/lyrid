@@ -60,7 +60,7 @@ export const comboboxInputVariants = cva('', {
       lg: 'h-control-lg text-base',
     },
     bare: {
-      true: 'h-7 w-auto min-w-24 flex-1 bg-transparent px-1 text-sm pointer-coarse:text-lg text-text placeholder:text-faint outline-none',
+      true: 'h-6 w-auto min-w-24 flex-1 bg-transparent px-1 text-sm pointer-coarse:text-lg text-text placeholder:text-faint outline-none',
       false: fieldClasses,
     },
   },
@@ -133,7 +133,7 @@ export function ComboboxChips({
       ref={ref}
       className={cn(
         fieldClasses,
-        'flex min-h-9 flex-wrap items-center gap-1 py-1',
+        'flex flex-wrap items-center gap-1 py-control',
         'focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent',
         className,
       )}

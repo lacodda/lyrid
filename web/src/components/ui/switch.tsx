@@ -52,11 +52,14 @@ export function Switch({ children, className, ...props }: SwitchProps) {
       className={cn(
         'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-line-2 bg-soft',
         'transition-colors duration-quick ease-out',
-        'hover:border-accent',
+        'not-data-[disabled]:hover:border-accent',
         'data-[checked]:border-accent data-[checked]:bg-accent data-[checked]:forced-selected',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
-        'disabled:cursor-not-allowed disabled:opacity-50',
-        children === undefined && className,
+        // Base UI's state, not `:disabled`: the track is a `<span>`, which the
+        // pseudo-class never matches - a bare disabled switch looked enabled.
+        'data-[disabled]:cursor-not-allowed',
+        // Alone it dims itself; with words the label dims the two together.
+        children === undefined && cn('data-[disabled]:opacity-50', className),
       )}
       {...props}
     >

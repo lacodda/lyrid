@@ -2,7 +2,6 @@ import {
   createContext,
   useContext,
   useLayoutEffect,
-  useMemo,
   useState,
   type ReactNode,
   type RefObject,
@@ -129,9 +128,10 @@ export function LayerProvider({ above, mount, children }: LayerProviderProps) {
   // in which the bug is still there. A lazy state initialiser rather than a
   // ref filled in during render: it runs once, and nothing is read or written
   // through a ref while rendering. The pair never changes, so nothing ever
-  // re-renders because of it.
-  const [layer] = useState<Layer & { frame: HTMLElement | null }>(() => {
-    if (typeof document === 'undefined') return { frame: null, host: { current: null } }
+  // re-renders because of it. On a server there is no document to make them in
+  // and no layer either: a popup rendered there asks for the body.
+  const [layer] = useState<(Layer & { frame: HTMLElement }) | null>(() => {
+    if (typeof document === 'undefined') return null
     const frame = document.createElement('div')
     const host = document.createElement('div')
     frame.append(host)
@@ -143,9 +143,10 @@ export function LayerProvider({ above, mount, children }: LayerProviderProps) {
   // which is fine: the parent's host already exists from its render, and the
   // parent attaches the whole branch when its own effect runs.
   useLayoutEffect(() => {
-    const outer = layer.frame
-    const inner = layer.host.current
-    if (outer === null || inner === null) return
+    // An effect runs only where there is a document, and there the nodes were
+    // made with the first render.
+    const outer = layer!.frame
+    const inner = layer!.host.current!
     outer.setAttribute('data-dowel-layer', above)
     // Marked as a portal host, which is what it is - and what keeps a reader
     // able to reach it. A modal overlay hides every sibling of its popup from
@@ -163,6 +164,5 @@ export function LayerProvider({ above, mount, children }: LayerProviderProps) {
     return () => outer.remove()
   }, [above, layer, mount, parent])
 
-  const value = useMemo<Layer>(() => ({ host: layer.host }), [layer])
-  return <LayerContext.Provider value={value}>{children}</LayerContext.Provider>
+  return <LayerContext.Provider value={layer}>{children}</LayerContext.Provider>
 }

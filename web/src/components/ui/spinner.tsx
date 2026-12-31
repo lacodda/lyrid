@@ -16,8 +16,18 @@ import { cn } from 'dowel-ui'
  * detail: for some readers a spinning thing is not decoration but a symptom.
  * A still ring keeps its gap and still says "busy" through `role`, which is
  * the part that carried the meaning all along.
+ *
+ * Under forced colours the system paints every side of a border, the clear one
+ * too, and the ring closes: a circle turning about itself, which is a circle.
+ * It is taken out of the forcing, and its ink is then the theme's - which is
+ * the system's in that mode.
  */
-export const spinnerVariants = cva('inline-block animate-spin motion-reduce:animate-none rounded-full border-2 border-current', {
+const ring = [
+  'inline-block animate-spin motion-reduce:animate-none rounded-full border-2 border-current',
+  'forced-color-adjust-none forced-colors:text-text',
+]
+
+export const spinnerVariants = cva(ring, {
   variants: {
     size: {
       sm: 'size-3.5 border-[1.5px]',

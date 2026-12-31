@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { createContext, useContext, useRef, type ComponentProps } from 'react'
 import { Drawer as Base } from '@base-ui/react/drawer'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'dowel-ui'
@@ -35,6 +35,16 @@ import { LayerProvider } from './layer'
  * panel used to scroll as a whole, which on a tall form took the buttons down
  * with it. A popup opened inside - the menu on a row of the assistant's chat
  * in kilna, which opened underneath the drawer - rides a layer above it.
+ *
+ * **`modal={false}` is a sheet over a page that goes on.** A card over a map:
+ * the map beside it is where the next thing is picked. lyrid had to build that
+ * one by hand, because everything that makes this drawer modal - the scrim, a
+ * frame the size of the window that takes every press, the layer above every
+ * other - was drawn whatever the root was told. Said on the root it now reaches
+ * the popup: no scrim, a frame that lets presses through everywhere but the
+ * panel, the floating layer, and the focus on the panel itself, since a card
+ * that opened by a press on a star should not answer with a ring round its
+ * close button. A press on the page is then the page's, and closes nothing.
  */
 
 /** The Viewport: the whole window, pushing the popup to one edge.
@@ -61,7 +71,9 @@ const drawerViewportVariants = cva('flex w-full', {
 
 export const drawerPopupVariants = cva(
   [
-    'flex flex-col overflow-hidden',
+    // The presses on it are its own whatever frame it stands in: over a page
+    // that goes on, the frame lets them through.
+    'pointer-events-auto flex flex-col overflow-hidden',
     'border-line bg-raise text-text shadow-float',
     'focus-visible:outline-none',
     // Composed with the live swipe offset rather than replacing it, so a
@@ -122,9 +134,48 @@ export const drawerPopupVariants = cva(
   },
 )
 
+/** The frame the viewport stands in: over a page that holds still, or over one
+ * that goes on and is given every press the panel does not take. */
+const drawerFrameVariants = cva('fixed inset-0 flex', {
+  variants: {
+    live: {
+      false: '[z-index:var(--z-modal)]',
+      true: 'pointer-events-none [z-index:var(--z-floating)]',
+    },
+  },
+  defaultVariants: { live: false },
+})
+
+/** With the top of the window left alone, a side panel no longer runs from edge
+ * to edge: it has a top edge and a corner, where a sheet has a ceiling. */
+const drawerTopVariants = cva('', {
+  variants: { side: { right: '', left: '', bottom: '' }, below: { true: '' } },
+  compoundVariants: [
+    { side: 'right', below: true, className: 'rounded-tl-xl border-t' },
+    { side: 'left', below: true, className: 'rounded-tr-xl border-t' },
+    { side: 'bottom', below: true, className: 'max-h-full' },
+  ],
+  defaultVariants: { side: 'right' },
+})
+
+/** What the root was told of the page behind, for the popup that draws it. */
+const LivePage = createContext(false)
+
 /** The root. Controlled with `open` and `onOpenChange`, or left to manage
- * itself around a `DrawerTrigger`. */
-export const Drawer = Base.Root
+ * itself around a `DrawerTrigger`. `modal={false}` leaves the page in reach:
+ * the panel closes by its own button, by Escape and by a swipe, and a press
+ * beside it is the page's - unless `disablePointerDismissal` says otherwise. */
+export function Drawer<Payload = unknown>({
+  modal = true,
+  disablePointerDismissal = modal === false,
+  ...props
+}: Base.Root.Props<Payload>) {
+  return (
+    <LivePage value={modal === false}>
+      <Base.Root modal={modal} disablePointerDismissal={disablePointerDismissal} {...props} />
+    </LivePage>
+  )
+}
 
 /** What opens it. Give it `render` to use your own button. */
 export const DrawerTrigger = Base.Trigger
@@ -162,8 +213,15 @@ export interface DrawerPopupProps
    * anything a person actually uses: the dim is what says the page behind is
    * out of reach. Turn it off where the popup is shown alongside other things
    * on purpose - a component gallery, a screenshot - because a scrim is
-   * `position: fixed` and covers everything, not only its own container. */
+   * `position: fixed` and covers everything, not only its own container.
+   *
+   * There is none under a drawer with `modal={false}`, where the page is not
+   * out of reach. */
   backdrop?: boolean
+  /** How much of the top of the window the panel leaves alone, in pixels or as
+   * a CSS length: the search box or the player a person still needs. A sheet
+   * may then grow up to it, in place of the ceiling its `size` gives. */
+  headroom?: number | string
 }
 
 /** The panel. Portalled, and wrapped in its own viewport so the edge it is
@@ -171,7 +229,8 @@ export interface DrawerPopupProps
  * `DrawerBody` and `DrawerActions` inside it. */
 export function DrawerPopup({
   container,
-  backdrop = true,
+  backdrop,
+  headroom,
   side,
   size,
   className,
@@ -179,24 +238,43 @@ export function DrawerPopup({
   ...props
 }: DrawerPopupProps) {
   const portal = useRef<HTMLDivElement>(null)
+  const live = useContext(LivePage)
+  const below = headroom !== undefined
 
   return (
     <Base.Portal ref={portal} container={container}>
-      {backdrop && <DrawerBackdrop />}
-      <div className="fixed inset-0 flex [z-index:var(--z-modal)]">
+      {(backdrop ?? !live) && <DrawerBackdrop />}
+      <div className={drawerFrameVariants({ live })} style={{ top: headroom }}>
         <Base.Viewport className={drawerViewportVariants({ side })}>
           <Base.Popup
-            className={cn(drawerPopupVariants({ side, size }), className)}
-            // The dialog's rule: the body's first control, or the panel.
-            initialFocus={() => openingFocus(portal.current)}
+            className={cn(drawerPopupVariants({ side, size }), drawerTopVariants({ side, below }), className)}
+            // The dialog's rule: the body's first control, or the panel. Over
+            // a page that goes on, the panel.
+            initialFocus={() => (live ? portal.current!.querySelector<HTMLElement>('[role="dialog"]') : openingFocus(portal.current))}
             {...props}
           >
-            <LayerProvider above="modal" mount={portal}>{children}</LayerProvider>
+            {/* The content, by Base UI's name for it: a press that starts on it
+              * with a mouse belongs to the words and the controls, not to a
+              * swipe, so selecting a line of text no longer drags the drawer
+              * shut. A finger still swipes it. `contents`, so the panel lays the
+              * header, the body and the actions out itself, as before. */}
+            <Base.Content className="contents">
+              <LayerProvider above={live ? 'floating' : 'modal'} mount={portal}>
+                {children}
+              </LayerProvider>
+            </Base.Content>
           </Base.Popup>
         </Base.Viewport>
       </div>
     </Base.Portal>
   )
+}
+
+/** The grip a bottom sheet is known by, first in its panel. It is a sign and
+ * not a control: a swipe starts anywhere on the panel, and what closes it for
+ * a reader is a button with a name. A side panel has none. */
+export function DrawerGrip({ className, ...props }: ComponentProps<'span'>) {
+  return <span aria-hidden className={cn('mx-auto mt-2 block h-1 w-9 shrink-0 rounded-full bg-edge forced-fill', className)} {...props} />
 }
 
 /** The heading. Base UI points the popup's `aria-labelledby` at it, so a

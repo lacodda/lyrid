@@ -76,12 +76,6 @@ export interface SliderProps {
 export function Slider({ showValue = false, getThumbLabel, getValueText, className, ...props }: SliderProps) {
   const vertical = props.orientation === 'vertical'
 
-  /* Every thumb needs a name of its own, so the group's label is the fallback
-   * rather than nothing. A slider whose only name sits on the group is one
-   * where a reader lands on the control and is told a number. */
-  const groupLabel = props['aria-label']
-  const nameThumb = getThumbLabel ?? (groupLabel === undefined ? undefined : () => groupLabel)
-
   /* One thumb per value. Base UI addresses them by index, so a range needs as
    * many as the array is long - a single Thumb on a range renders one handle
    * that moves the first value and leaves the second unreachable. Read from
@@ -97,8 +91,7 @@ export function Slider({ showValue = false, getThumbLabel, getValueText, classNa
         // Disabled is a look as well as a state: the track and the thumb fade
         // together, and the pointer says why nothing moves.
         'flex items-center gap-3 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
-        vertical && 'h-40 flex-col',
-        !vertical && 'w-full',
+        vertical ? 'h-40 flex-col' : 'w-full',
         className,
       )}
     >
@@ -125,7 +118,12 @@ export function Slider({ showValue = false, getThumbLabel, getValueText, classNa
             <Base.Thumb
               key={index}
               index={index}
-              getAriaLabel={nameThumb}
+              // Every thumb needs a name of its own, so the group's label is the
+              // fallback rather than nothing. A slider whose only name sits on
+              // the group is one where a reader lands on the control and is told
+              // a number.
+              aria-label={props['aria-label']}
+              getAriaLabel={getThumbLabel}
               getAriaValueText={getValueText}
               className={cn(
                 'size-4 rounded-full bg-accent shadow-lift forced-fill',
