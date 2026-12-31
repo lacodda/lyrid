@@ -1280,7 +1280,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lyrid"
-version = "0.32.0"
+version = "0.32.1"
 dependencies = [
  "anyhow",
  "argon2",

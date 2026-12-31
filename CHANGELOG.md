@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.32.1] - 2026-12-31
+
+### Bug Fixes
+- Blur the sky under the left column and close it when it scrolls
+
+### Refactoring
+- Take the glass from dowel
+
 ## [0.32.0] - 2026-12-30
 
 ### Bug Fixes
