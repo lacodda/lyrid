@@ -89,11 +89,19 @@ export const scrollAreaViewportVariants = cva(
        * cannot know. A mask fades the content itself, over any ground. Each
        * edge fades by at most `--fade`, and by less while the content is
        * nearer its end than that - so the fade arrives as scrolling starts
-       * rather than switching on. */
+       * rather than switching on.
+       *
+       * Only while there is something past an edge, and never on paper, where
+       * nothing is. A mask costs what is inside its view of what is behind: a
+       * `glass` panel under one still lets the content through and no longer
+       * blurs it, so the content's words stood sharp behind the panel's own.
+       * With nothing to fade there is no mask and the glass is glass; with one
+       * the glass closes. */
       fade: {
         true: cn(
           '[--fade:calc(var(--spacing)*6)] [mask-composite:intersect]',
-          '[mask-image:linear-gradient(to_bottom,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-y-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-y-end,0px))),transparent),linear-gradient(to_right,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-x-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-x-end,0px))),transparent)]',
+          'not-print:[&:is([data-has-overflow-y],[data-has-overflow-x])]:[mask-image:linear-gradient(to_bottom,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-y-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-y-end,0px))),transparent),linear-gradient(to_right,transparent,var(--color-black)_min(var(--fade),var(--scroll-area-overflow-x-start,0px)),var(--color-black)_calc(100%_-_min(var(--fade),var(--scroll-area-overflow-x-end,0px))),transparent)]',
+          '[&:is([data-has-overflow-y],[data-has-overflow-x])]:[--glass:var(--raise)]',
         ),
         false: '',
       },
